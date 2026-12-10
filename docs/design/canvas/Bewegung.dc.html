@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Bewegung · Speichern und Fortsetzen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}html{scrollbar-gutter:stable}
+.xl{--bg:#f6f7f6;--panel:#fff;--panel2:#f4f5f4;--ink:#0b0d0c;--body:#3d4340;--muted:#6b716e;--line:#e5e8e6;--line2:#d3d8d5;--brand:#17643b;--on-brand:#fff;--brand-soft:#ebf4ee;--brand-text:#14532d;--attn-fill:#eef0fe;--attn-text:#3a3db0;--red-fill:#fdf0ee;--red-text:#a3261b;--blue-fill:#f0f3f6;--blue-text:#334255;--glow:0 6px 18px -10px rgb(23 100 59/.6);--shadow:0 1px 2px rgb(16 24 20/.05),0 10px 28px -18px rgb(16 24 20/.18);background:var(--bg)}
+.xd{--bg:#101c17;--panel:rgb(16 34 25/.78);--panel2:rgb(255 255 255/.045);--ink:#f2f7f3;--body:rgb(232 242 235/.86);--muted:rgb(220 233 225/.66);--line:rgb(255 255 255/.09);--line2:rgb(255 255 255/.2);--brand:#ade6b7;--on-brand:#0b2817;--brand-soft:rgb(173 230 183/.12);--brand-text:#ade6b7;--attn-fill:rgb(150 158 255/.15);--attn-text:#c7caff;--red-fill:rgb(255 120 105/.13);--red-text:#ffa69c;--blue-fill:rgb(170 190 210/.12);--blue-text:#cdd8e4;--glow:0 0 0 1px rgb(173 230 183/.35),0 10px 28px -8px rgb(173 230 183/.45);--shadow:0 30px 70px -30px rgb(0 0 0/.65),inset 0 1px 0 rgb(255 255 255/.06);background:radial-gradient(ellipse at 10% 0%,#233b30,transparent 62%),linear-gradient(150deg,#1a2b23,#101c17 85%)}
+.xl,.xd{font-family:Geist,system-ui,sans-serif;color:var(--body);-webkit-font-smoothing:antialiased}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);backdrop-filter:blur(28px) saturate(125%)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--ink);font:500 14px/1 Geist,sans-serif;cursor:pointer;white-space:nowrap;transition:background .2s,box-shadow .2s,opacity .2s}
+.btn.p{background:var(--brand);border-color:var(--brand);color:var(--on-brand);box-shadow:var(--glow)}.btn.off{opacity:.4;pointer-events:none;box-shadow:none}.btn.q{border-color:transparent;color:var(--brand-text);padding:0 12px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font:500 12px/1.2 Geist,sans-serif;white-space:nowrap;background:var(--panel2);color:var(--muted);border:1px solid var(--line);animation:pop .3s ease-out both}
+.lbl{font:500 12px/1.35 Geist,sans-serif;color:var(--muted)}
+.opt{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font:400 15px/1.4 Geist,sans-serif;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .2s,background .15s}
+.opt:hover{border-color:var(--brand)}.opt.sel{border-color:var(--brand);background:var(--brand-soft);box-shadow:var(--glow)}.opt.flash{animation:flash .4s ease-out}
+.key{width:28px;height:28px;flex:none;border-radius:8px;display:grid;place-items:center;font:500 13px Geist,sans-serif;background:var(--panel2);border:1px solid var(--line2);color:var(--ink)}.sel .key{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.r1{animation:rise1 .26s ease-out both}.r2{animation:rise2 .26s ease-out both}
+@keyframes rise1{from{opacity:0}to{opacity:1}}@keyframes rise2{from{opacity:0}to{opacity:1}}
+@keyframes pop{from{opacity:0}to{opacity:1}}@keyframes flash{from{box-shadow:0 0 0 0 var(--brand)}to{box-shadow:0 0 0 7px transparent}}
+@keyframes ring{from{stroke-dashoffset:160}to{stroke-dashoffset:0}}.ringdraw{animation:ring .9s cubic-bezier(.2,.8,.2,1) both}
+:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.r1,.r2,.chip,.opt.flash,.ringdraw{animation:none}}
+.stage{height:680px;display:flex;flex-direction:column}.fill{flex:1;min-height:0;display:flex;flex-direction:column}.scroll{flex:1;min-height:0;overflow-y:auto;padding:2px}
+.bar{display:flex;align-items:center;gap:12px;height:64px;padding:0 12px 0 20px;box-sizing:border-box;flex-wrap:nowrap;overflow:hidden}.bar>*{flex:none}.bar nav{display:flex;gap:4px}.bar nav a{display:inline-flex;align-items:center;height:40px;padding:0 16px;border-radius:999px;color:var(--body);text-decoration:none;font-size:14px;font-weight:500;transition:background .15s,color .15s}.bar nav a:hover{background:var(--panel2)}.bar nav a[aria-current]{background:var(--brand-soft);color:var(--brand-text)}.sep{width:1px;height:22px;background:var(--line2)}.av{width:40px;height:40px;border-radius:999px;background:var(--brand-soft);color:var(--brand-text);display:grid;place-items:center;font:500 13px Geist,sans-serif;border:0}
+.ex svg{display:block}.ex .pg{fill:var(--panel);stroke:var(--line2)}.ex .lb{fill:var(--line)}.ex .ln{fill:var(--line2)}.ex .br{fill:var(--brand)}.ex .fr{fill:none;stroke:var(--line2)}
+.ex .tx{fill:var(--ink);font:500 9.5px Geist,sans-serif}.ex .tm{fill:var(--muted);font:400 7px 'Geist Mono',monospace}.ex .th{fill:var(--muted);font:500 7px Geist,sans-serif}
+.ex .zn{fill:var(--brand);opacity:0;animation:zn 6s infinite}.ex .z2{animation-delay:2s}.ex .z3{animation-delay:4s}
+.ex .mk circle{fill:var(--panel);stroke:var(--line2);animation:mkc 6s infinite}.ex .mk text{fill:var(--muted);font:500 8px Geist,sans-serif;text-anchor:middle;animation:mkt 6s infinite}
+.ex .m2 circle,.ex .m2 text{animation-delay:2s}.ex .m3 circle,.ex .m3 text{animation-delay:4s}
+.ex .sg{fill:none;stroke:var(--brand);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:90;animation:sg 6s infinite}
+.ex .ck{fill:none;stroke:var(--brand);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.ex .ckw{fill:none;stroke:var(--on-brand);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ex .seal{fill:none;stroke:var(--brand);stroke-width:1.2;stroke-dasharray:3 3;transform-box:fill-box;transform-origin:center;animation:spin 16s linear infinite}
+.ex .tk{fill:var(--line2);animation:tk 6s infinite}.ex .kn{fill:#fff;animation:kn 6s infinite}.ex .tk1,.ex .kn1{animation-delay:2s}.ex .tk2,.ex .kn2{animation-delay:1s}
+.ex .rw{animation:rw 6s infinite both}.ex .gb{transform-box:fill-box;transform-origin:bottom;animation:gb 6s infinite both}.ex .b1{fill:var(--red-text)}.ex .b2{fill:var(--attn-text)}.ex .b3{fill:var(--blue-text)}.ex .b4{fill:var(--line2)}
+.pt{animation:pt 6s infinite}.pt2{animation-delay:2s}.pt3{animation-delay:4s}.pn{width:20px;height:20px;flex:none;border-radius:999px;display:grid;place-items:center;font:500 11px Geist,sans-serif;border:1px solid var(--line2);color:var(--muted);animation:pnk 6s infinite}.pt2 .pn{animation-delay:2s}.pt3 .pn{animation-delay:4s}
+@keyframes zn{0%,3%{opacity:0}8%,29%{opacity:.13}35%,100%{opacity:0}}
+@keyframes mkc{0%,3%,35%,100%{fill:var(--panel);stroke:var(--line2)}8%,29%{fill:var(--brand);stroke:var(--brand)}}
+@keyframes mkt{0%,3%,35%,100%{fill:var(--muted)}8%,29%{fill:var(--on-brand)}}
+@keyframes pt{0%,3%,35%,100%{background:transparent}8%,29%{background:var(--brand-soft)}}
+@keyframes pnk{0%,3%,35%,100%{background:transparent;color:var(--muted);border-color:var(--line2)}8%,29%{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}}
+@keyframes sg{0%,68%{stroke-dashoffset:90}82%,100%{stroke-dashoffset:0}}
+@keyframes tk{0%,4%{fill:var(--line2)}10%,94%{fill:var(--brand)}100%{fill:var(--line2)}}
+@keyframes kn{0%,4%{transform:translateX(0)}10%,94%{transform:translateX(12px)}100%{transform:translateX(0)}}
+@keyframes rw{0%{opacity:0}6%,94%{opacity:1}100%{opacity:0}}
+@keyframes gb{0%{transform:scaleY(0)}10%,94%{transform:scaleY(1)}100%{transform:scaleY(0)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.drop{display:flex;align-items:center;gap:12px;width:100%;min-height:72px;padding:12px 16px;box-sizing:border-box;border:1.5px dashed var(--line2);border-radius:12px;background:transparent;color:var(--ink);font:500 14px/1.35 Geist,sans-serif;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}.drop:hover{border-color:var(--brand)}.drop.on{border-style:solid;border-color:var(--brand);background:var(--brand-soft)}
+.dico{width:36px;height:36px;flex:none;border-radius:10px;display:grid;place-items:center;background:var(--panel2);color:var(--brand-text)}.drop.on .dico{background:var(--brand);color:var(--on-brand)}
+@media (prefers-reduced-motion:reduce){.ex *,.pt,.pn{animation:none!important}.ex .zn{opacity:0}.ex .kn{transform:translateX(12px)}.ex .tk{fill:var(--brand)}.ex .sg{stroke-dashoffset:0}}
+.sv{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px 0 8px;border:1px solid var(--line);border-radius:999px;font:500 13px/1 Geist,sans-serif;color:var(--muted);background:var(--panel)}
+.sv svg{width:18px;height:18px;flex:none;overflow:visible}.sv .trk{fill:none;stroke:var(--line2);stroke-width:1.6;stroke-dasharray:2 3.5}
+.sv .arc{fill:none;stroke:var(--brand);stroke-width:1.8;stroke-linecap:round;stroke-dasharray:12 40;transform-origin:9px 9px;opacity:0;transition:opacity .2s}
+.sv .ful{fill:none;stroke:var(--brand);stroke-width:1.6;stroke-dasharray:44;stroke-dashoffset:44}
+.sv .chk{fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:12;stroke-dashoffset:0;transition:stroke-dashoffset .15s}
+.sv.busy .arc{opacity:1;animation:svspin .8s linear infinite}.sv.busy .chk{stroke-dashoffset:12}.sv.busy .trk{stroke:var(--line)}
+.sv.ok{color:var(--ink)}.sv.ok .ful{animation:svful .5s cubic-bezier(.3,.7,.2,1) forwards}.sv.ok .chk{stroke:var(--brand);animation:svchk .35s .35s cubic-bezier(.3,.7,.2,1) both}
+.roll{display:block;height:16px;overflow:hidden}.roll>span{display:flex;flex-direction:column;transition:transform .45s cubic-bezier(.2,.8,.2,1)}.roll>span>span{height:16px;line-height:16px;white-space:nowrap}
+.sv.busy .roll>span{transform:translateY(-16px)}.sv.ok .roll>span{transform:translateY(-32px)}
+.pz{position:relative;height:40px;width:184px;padding:0;border-radius:999px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font:500 14px Geist,sans-serif;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;overflow:hidden;transition:width .45s cubic-bezier(.6,0,.2,1),background .3s,border-color .3s,color .3s}
+.pz:hover{border-color:var(--brand)}.pzl{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;transition:opacity .18s}.pzl svg{width:16px;height:16px}
+.pzs{position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;opacity:0;overflow:visible;transition:opacity .2s}
+.pza{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-dasharray:14 40;transform-origin:10px 10px}.pzc{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:14;stroke-dashoffset:14}
+.pz.s1,.pz.s2{width:40px}.pz.s1 .pzl,.pz.s2 .pzl{opacity:0}.pz.s1 .pzs,.pz.s2 .pzs{opacity:1}.pz.s1 .pza{animation:svspin .7s linear infinite}.pz.s2 .pza{opacity:0}
+.pz.s2,.pz.s3{background:var(--brand);border-color:var(--brand);color:var(--on-brand);box-shadow:var(--glow)}.pz.s2 .pzc{animation:svchk .3s ease-out forwards}.pz.s3 .pzl{animation:fadeup .3s both}
+.bm{display:inline-flex;align-items:center;gap:6px;height:32px;margin-left:auto;padding:0 12px 0 10px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--muted);font:500 13px Geist,sans-serif;cursor:pointer;transition:color .2s,background .2s,border-color .2s}
+.bm:hover{color:var(--ink)}.bm svg{width:16px;height:16px;overflow:visible}.bmo{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.bmf{fill:currentColor;transform-box:fill-box;transform-origin:50% 0;transform:scaleY(0);transition:transform .35s cubic-bezier(.3,.7,.2,1)}
+.bm.on{color:var(--attn-text);background:var(--attn-fill);border-color:transparent}.bm.on .bmf{transform:scaleY(1)}.bm.on svg{animation:bmdrop .55s cubic-bezier(.3,1.6,.5,1)}
+.upt{fill:none;stroke:currentColor;stroke-width:1.6;opacity:.3}.upp{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-dasharray:60;stroke-dashoffset:60;animation:upp .9s cubic-bezier(.4,0,.2,1) forwards}
+.upa{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;animation:upa .25s .85s forwards}.upc{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:14;stroke-dashoffset:14;animation:svchk .3s 1s forwards}
+.wd{display:inline-block;margin-right:.26em;color:var(--muted);animation:wdin .7s cubic-bezier(.2,.8,.2,1) both}.wd.em{color:var(--ink)}
+.od{display:inline-flex;font-size:48px;font-weight:300;letter-spacing:-0.04em;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums}
+.odc{display:inline-block;height:1em;overflow:hidden}.odc>span{display:flex;flex-direction:column;transform:translateY(calc(var(--d) * -1em));animation:odr 1.2s cubic-bezier(.2,.8,.2,1) both}.odc>span>span{height:1em;line-height:1}
+.stt{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:12px;background:var(--panel2);flex:1 1 0;min-width:0}
+.ncw{position:relative;isolation:isolate}.ncb{position:absolute;left:16px;right:16px;bottom:-8px;height:24px;border-radius:0 0 14px 14px;background:var(--panel2);border:1px solid var(--line);border-top:0;z-index:0;animation:fadein .4s .9s both}
+.nc{position:relative;z-index:1;display:flex;align-items:center;gap:16px;width:100%;text-align:left;padding:16px 16px 16px 20px;border-radius:16px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow);cursor:pointer;color:var(--ink);font:inherit;transform-origin:30% 100%;animation:ncin .9s .4s cubic-bezier(.2,.9,.25,1.1) both;transition:border-color .2s,box-shadow .2s}
+.nc:hover{border-color:var(--brand)}.ncm{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}.ncq{font-size:15px;line-height:1.4;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nca{width:44px;height:44px;flex:none;border-radius:999px;display:grid;place-items:center;background:var(--brand);color:var(--on-brand);animation:ncp 2.4s 1.4s ease-in-out infinite}
+.dots{display:flex;flex-wrap:wrap;gap:5px;flex:1;min-width:0}.dt{width:12px;height:12px;border-radius:999px;background:var(--line);flex:none;animation:dtin .5s cubic-bezier(.3,1.5,.5,1) both}
+.dt.ok{background:var(--brand)}.dt.rq{background:var(--blue-text)}.dt.sk{background:var(--line2)}.dt.mk{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--attn-text)}
+.dt.nx{background:var(--panel);box-shadow:inset 0 0 0 2.5px var(--brand);animation-name:dtin,dtp;animation-duration:.5s,1.8s;animation-iteration-count:1,infinite;animation-timing-function:cubic-bezier(.3,1.5,.5,1),ease-in-out}
+.dt.lg{animation:none}
+.si{display:flex;align-items:center;gap:12px;min-height:26px}.si .cc{width:20px;height:20px;flex:none;border-radius:999px;border:1.5px solid var(--line2);display:grid;place-items:center;box-sizing:border-box;color:var(--on-brand)}.si .cc svg{opacity:0}
+.si .tt{width:176px;flex:none;font-size:14px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.si .ct{width:44px;flex:none;text-align:right;font:400 12px 'Geist Mono',ui-monospace,monospace;color:var(--muted)}
+.si.done .cc{background:var(--brand);border-color:var(--brand);animation:ccpop .45s cubic-bezier(.3,1.6,.5,1) both}.si.done .cc svg{opacity:1}.si.done .tt{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line2)}
+.si.cur .cc{border-color:var(--brand);box-shadow:0 0 0 4px var(--brand-soft)}.si.cur .tt{font-weight:500}
+.rm{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--ink);font:400 14px Geist,sans-serif;cursor:pointer;transition:background .2s,border-color .2s}
+.rm svg{width:14px;height:0;opacity:0;transition:width .25s,opacity .2s}.rm .rc{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24}
+.rm.sel{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-text)}.rm.sel svg{height:14px;opacity:1}.rm.sel .rc{animation:svchk .3s .1s forwards}
+.snd{position:relative;width:18px;height:18px;flex:none}.snd svg{position:absolute;inset:0;width:18px;height:18px}.snd .s2{opacity:0}.sent .snd .s1{animation:sndout .45s cubic-bezier(.5,0,.8,.4) forwards}.sent .snd .s2{animation:fadeup .3s .4s both}
+@keyframes svspin{to{transform:rotate(360deg)}}@keyframes svful{from{stroke-dashoffset:44}to{stroke-dashoffset:0}}@keyframes svchk{to{stroke-dashoffset:0}}
+@keyframes fadeup{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}@keyframes fadein{from{opacity:0}to{opacity:1}}
+@keyframes bmdrop{0%{transform:translateY(-7px)}100%{transform:none}}@keyframes upp{to{stroke-dashoffset:0}}@keyframes upa{to{opacity:0;transform:translateY(3px)}}
+@keyframes wdin{from{opacity:0;filter:blur(4px);transform:translateY(6px)}to{opacity:1;filter:none;transform:none}}@keyframes odr{from{transform:translateY(0)}}
+@keyframes ncin{from{opacity:0;transform:translate(48px,-12px) rotate(5deg)}to{opacity:1;transform:none}}
+@keyframes ncp{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--brand) 40%,transparent)}50%{box-shadow:0 0 0 9px color-mix(in srgb,var(--brand) 0%,transparent)}}
+@keyframes dtin{from{opacity:0;transform:scale(0)}to{opacity:1;transform:none}}@keyframes dtp{0%,100%{box-shadow:inset 0 0 0 2.5px var(--brand),0 0 0 0 color-mix(in srgb,var(--brand) 45%,transparent)}50%{box-shadow:inset 0 0 0 2.5px var(--brand),0 0 0 6px color-mix(in srgb,var(--brand) 0%,transparent)}}
+@keyframes ccpop{from{transform:scale(.4)}to{transform:none}}@keyframes sndout{to{opacity:0;transform:translate(10px,-10px)}}
+@media (prefers-reduced-motion:reduce){.sv *,.pz,.pz *,.bm svg,.bmf,.upr *,.wd,.odc>span,.nc,.ncb,.nca,.dt,.si .cc,.rm *,.snd svg{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.tile{height:280px;padding:16px 20px 18px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}
+.tno{font:400 12px 'Geist Mono',ui-monospace,monospace;color:var(--muted);display:flex;justify-content:space-between}
+.tdemo{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.tname{font-size:15px;font-weight:500;color:var(--ink)}.tmeta{font-size:12px;line-height:1.45;color:var(--muted);margin-top:4px}
+.t7 .dt{transition:background .3s}.t7 .dt.ok{animation:ccpop .45s cubic-bezier(.3,1.6,.5,1) both}
+</style>
+</helmet>
+<div class="{{theme}}" style="min-height: 1150px; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
+<header class="card bar"><img src="{{logo}}" alt="XPORTAL" style="width: 112px; height: auto"><span class="sep"></span><span style="font-size: 14px; font-weight: 500; color: var(--ink)">Bewegung</span><span style="flex: 1"></span><span class="chip">12 Bewegungen · aus „UI Moments“ und den Widget-Karten</span></header>
+<main style="width: 100%; max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; padding: 8px 8px 48px; box-sizing: border-box">
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 24px"><div style="display: flex; flex-direction: column; gap: 8px; max-width: 640px"><span class="lbl">Speichern, Fortsetzen und die kleinen Bestätigungen</span><h1 style="margin: 0; font-size: 28px; line-height: 1.15; letter-spacing: -0.028em; font-weight: 500; color: var(--ink)">Bewegung, die etwas bestätigt.</h1><p style="margin: 0; font-size: 15px; line-height: 1.55">Jede Bewegung antwortet auf eine Handlung oder zeigt Fortschritt. Nichts bewegt sich nur zur Zierde. Bei „Bewegung reduzieren“ bleiben nur Farbwechsel.</p></div><div style="display: flex; gap: 8px"><span class="chip ok">eingebaut in Kunde · Fragen</span></div></div>
+<div class="tiles">
+<div class="card tile "><div class="tno"><span>01</span><span>Dash Ring · Copy</span></div><div class="tdemo"><span class="sv {{t1}}"><svg viewBox="0 0 18 18" aria-hidden="true"><circle class="trk" cx="9" cy="9" r="7"></circle><circle class="ful" cx="9" cy="9" r="7" transform="rotate(-90 9 9)"></circle><circle class="arc" cx="9" cy="9" r="7"></circle><path class="chk" d="M5.8 9.2l2.2 2.2 4.2-4.6"></path></svg><span class="roll"><span><span>Automatisch gespeichert</span><span>Speichert …</span><span>{{svOk}}</span></span></span></span></div><span class="tname">Speichert automatisch</span><span class="tmeta">Kopfzeile, nach jeder Antwort. Ring dreht, Haken zeichnet sich, Text rollt.</span></div>
+<div class="card tile "><div class="tno"><span>02</span><span>Submit</span></div><div class="tdemo"><span style="width: 184px; display: flex; justify-content: center"><button class="pz {{t2}}" tabindex="-1"><span class="pzl"><sc-if value="{{t2idle}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4.5" width="3.6" height="15" rx="1.2"></rect><rect x="14.4" y="4.5" width="3.6" height="15" rx="1.2"></rect></svg>Später fortsetzen</sc-if><sc-if value="{{t2done}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>Gespeichert</sc-if></span><svg class="pzs" viewBox="0 0 20 20" aria-hidden="true"><circle class="pza" cx="10" cy="10" r="8"></circle><path class="pzc" d="M6 10.3l2.7 2.7L14.2 7.4"></path></svg></button></span></div><span class="tname">Später fortsetzen</span><span class="tmeta">Kopfzeile. Knopf wird zum Ring, dann zum Haken, dann öffnet sich der Zwischenstand.</span></div>
+<div class="card tile "><div class="tno"><span>03</span><span>Bookmark</span></div><div class="tdemo"><span class="bm {{t3}}" style="margin: 0; height: 40px; padding: 0 16px 0 14px; font-size: 14px"><svg viewBox="0 0 20 20" aria-hidden="true"><defs><clipPath id="bmclip2"><path d="M6 3h8a1 1 0 0 1 1 1v13l-5-3.3L5 17V4a1 1 0 0 1 1-1z"></path></clipPath></defs><rect class="bmf" x="4" y="2" width="12" height="16" clip-path="url(#bmclip2)"></rect><path class="bmo" d="M6 3h8a1 1 0 0 1 1 1v13l-5-3.3L5 17V4a1 1 0 0 1 1-1z"></path></svg>{{t3l}}</span></div><span class="tname">Merken</span><span class="tmeta">Jede Frage. Lesezeichen fällt und füllt sich, gemerkte Fragen erscheinen beim Wiederkommen.</span></div>
+<div class="card tile "><div class="tno"><span>04</span><span>Download</span></div><div class="tdemo"><span class="drop {{t4c}}" style="width: 100%; cursor: default"><span class="dico"><sc-if value="{{t4}}" hint-placeholder-val="{{ false }}"><svg class="upr" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle class="upt" cx="12" cy="12" r="9.5"></circle><circle class="upp" cx="12" cy="12" r="9.5" transform="rotate(-90 12 12)"></circle><path class="upa" d="M12 7.5v8M8.5 12 12 15.5 15.5 12"></path><path class="upc" d="M8 12.3l2.7 2.7L16.2 9.4"></path></svg></sc-if><sc-if value="{{t4n}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" x2="12" y1="3" y2="15"></line></svg></sc-if></span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span>{{t4a}}</span><span class="lbl">{{t4b}}</span></span></span></div><span class="tname">Nachweis anfügen</span><span class="tmeta">Nachweis-Feld. Ring füllt sich, Pfeil weicht dem Haken.</span></div>
+<div class="card tile "><div class="tno"><span>05</span><span>Leave by 8:20</span></div><div class="tdemo"><sc-if value="{{wA}}" hint-placeholder-val="{{ true }}"><h3 style="margin: 0; font-size: 24px; line-height: 1.18; letter-spacing: -0.025em; font-weight: 500; text-align: center"><sc-for list="{{words}}" as="w" hint-placeholder-count="6"><span class="wd {{w.cls}}" style="animation-delay: {{w.dl}}">{{w.t}}</span></sc-for></h3></sc-if><sc-if value="{{wB}}" hint-placeholder-val="{{ false }}"><h3 style="margin: 0; font-size: 24px; line-height: 1.18; letter-spacing: -0.025em; font-weight: 500; text-align: center"><sc-for list="{{words}}" as="w" hint-placeholder-count="6"><span class="wd {{w.cls}}" style="animation-delay: {{w.dl}}">{{w.t}}</span></sc-for></h3></sc-if></div><span class="tname">Satz für Satz</span><span class="tmeta">Zwischenstand und Willkommen zurück. Wörter kommen nacheinander, Wichtiges in Tinte.</span></div>
+<div class="card tile "><div class="tno"><span>06</span><span>21 → 22 days</span></div><div class="tdemo"><sc-if value="{{oA}}" hint-placeholder-val="{{ true }}"><span class="od" style="font-size: 64px"><sc-for list="{{od}}" as="d" hint-placeholder-count="2"><span class="odc"><span style="--d: {{d.n}}; animation-delay: {{d.dl}}"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></span></span></sc-for></span></sc-if><sc-if value="{{oB}}" hint-placeholder-val="{{ false }}"><span class="od" style="font-size: 64px"><sc-for list="{{od}}" as="d" hint-placeholder-count="2"><span class="odc"><span style="--d: {{d.n}}; animation-delay: {{d.dl}}"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></span></span></sc-for></span></sc-if><span class="lbl">Kontrollen in der Wissensbasis 1.0.0</span></div><span class="tname">Zählwerk</span><span class="tmeta">Zahlen rollen in ihre Stelle. Fortschritt, Nachweise, offene Fragen.</span></div>
+<div class="card tile t7"><div class="tno"><span>07</span><span>Streak</span></div><div class="tdemo"><div style="width: 100%; display: flex; flex-direction: column; gap: 10px"><div class="si" style="width: 100%"><span class="tt" style="width: 96px; font-size: 13px">Einordnung</span><span class="dots"><sc-for list="{{d7a}}" as="d" hint-placeholder-count="10"><i class="dt {{d.cls}}"></i></sc-for></span></div><div class="si" style="width: 100%"><span class="tt" style="width: 96px; font-size: 13px">Kernkontrollen</span><span class="dots"><sc-for list="{{d7b}}" as="d" hint-placeholder-count="10"><i class="dt {{d.cls}}"></i></sc-for></span></div></div></div><span class="tname">Fortschritt in Punkten</span><span class="tmeta">Willkommen zurück. Ein Punkt je Frage, der nächste pulsiert.</span></div>
+<div class="card tile "><div class="tno"><span>08</span><span>Today 5/7</span></div><div class="tdemo"><div style="width: 100%; display: flex; flex-direction: column; gap: 10px"><sc-for list="{{t8}}" as="sec" hint-placeholder-count="3"><div class="si {{sec.cls}}"><span class="cc"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span><span class="tt" style="width: auto; flex: 1">{{sec.name}}</span><span class="ct">{{sec.count}}</span></div></sc-for></div></div><span class="tname">Abschnitte abhaken</span><span class="tmeta">Willkommen zurück. Fertige Abschnitte werden abgehakt und gestrichen.</span></div>
+<div class="card tile "><div class="tno"><span>09</span><span>Inbox-Karte</span></div><div class="tdemo"><sc-if value="{{cA}}" hint-placeholder-val="{{ true }}"><div class="ncw" style="width: 100%"><span class="ncb"></span><div class="nc" style="cursor: default"><span class="ncm"><span class="lbl">Weiter bei</span><span style="display: flex; gap: 8px; align-items: baseline; min-width: 0"><span style="font: 500 12px 'Geist Mono', ui-monospace, monospace; color: var(--brand-text); flex: none">A6.2.2</span><span class="ncq" style="font-size: 13px">Für welche Zugriffe ist Multi-Faktor-Authentifizierung (MFA) technisch erzwungen?</span></span></span><span class="nca" style="width: 36px; height: 36px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg></span></div></div></sc-if><sc-if value="{{cB}}" hint-placeholder-val="{{ false }}"><div class="ncw" style="width: 100%"><span class="ncb"></span><div class="nc" style="cursor: default"><span class="ncm"><span class="lbl">Weiter bei</span><span style="display: flex; gap: 8px; align-items: baseline; min-width: 0"><span style="font: 500 12px 'Geist Mono', ui-monospace, monospace; color: var(--brand-text); flex: none">A6.2.2</span><span class="ncq" style="font-size: 13px">Für welche Zugriffe ist Multi-Faktor-Authentifizierung (MFA) technisch erzwungen?</span></span></span><span class="nca" style="width: 36px; height: 36px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg></span></div></div></sc-if></div><span class="tname">Weiter-Karte</span><span class="tmeta">Zwischenstand und Willkommen zurück. Karte legt sich auf den Stapel, Pfeil atmet.</span></div>
+<div class="card tile "><div class="tno"><span>10</span><span>Checkbox · Vorschläge</span></div><div class="tdemo"><div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center"><sc-for list="{{t10}}" as="r" hint-placeholder-count="4"><span class="rm {{r.cls}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="rc" d="M20 6 9 17l-5-5"></path></svg>{{r.label}}</span></sc-for></div></div><span class="tname">Erinnerung wählen</span><span class="tmeta">Zwischenstand. Gewählter Termin zeichnet seinen Haken.</span></div>
+<div class="card tile "><div class="tno"><span>11</span><span>Send</span></div><div class="tdemo"><span class="btn {{t11}}" style="cursor: default"><span class="snd"><svg class="s1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4z"></path></svg><svg class="s2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>{{t11l}}</span></div><span class="tname">Link senden</span><span class="tmeta">Zwischenstand. Papierflieger fliegt weg, Haken bleibt.</span></div>
+<div class="card tile "><div class="tno"><span>12</span><span>Checkbox</span></div><div class="tdemo"><div style="width: 100%; display: flex; flex-direction: column; gap: 4px"><sc-for list="{{t12}}" as="o" hint-placeholder-count="3"><span class="opt {{o.cls}}" style="min-height: 34px; padding: 4px 10px; font-size: 13px"><span class="key" style="width: 24px; height: 24px">{{o.badge}}</span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{o.label}}</span></span></sc-for></div></div><span class="tname">Antwort wählen</span><span class="tmeta">Jede Frage. Kennbuchstabe wird zum Haken, die Auswahl leuchtet kurz.</span></div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"modus":{"editor":"enum","options":["hell","glas"],"default":"hell"},"$preview":{"width":1440,"height":1150}}'>
+class Component extends DCLogic {
+componentDidMount() { this.iv = setInterval(() => this.setState({ t: ((this.state && this.state.t) || 0) + 1 }), 200); }
+componentWillUnmount() { clearInterval(this.iv); }
+renderVals() {
+const t = (this.state && this.state.t) || 0;
+const glas = (this.props.modus ?? 'hell') === 'glas';
+const c1 = t % 20, c2 = t % 26, c4 = t % 20;
+const alt = (n) => Math.floor(t / n) % 2 === 0;
+const pad = (x) => String(x).padStart(2, '0');
+const now = new Date();
+const words = []; let k = 0;
+[['Gespeichert.', 1], ['Sie können jederzeit weitermachen.', 0]].forEach(([s, em]) => s.split(' ').forEach((w) => words.push({ t: w, cls: em ? 'em' : '', dl: (150 + 75 * k++) + 'ms' })));
+const fill = t % 34;
+const dots = (n, off) => Array.from({ length: n }, (_, i) => ({ cls: i + off < fill ? 'ok' : (i + off === fill ? 'nx' : '') }));
+const ph = Math.floor(t / 6) % 5;
+const secs = [['Einordnung', 10], ['Kernkontrollen', 18], ['Datenschutz (DSGVO)', 4]];
+const sel10 = Math.floor(t / 5) % 4;
+const sel12 = Math.floor(t / 8) % 3;
+const opts = ['Für alle Benutzer-, Remote- und Admin-Zugriffe ohne Ausnahme', 'Nur für Administratoren und Remote-Zugriffe', 'Optional / nur teilweise aktiviert'];
+return {
+theme: glas ? 'xd' : 'xl',
+logo: glas ? '[Logo für dunklen Hintergrund]' : '[Logo für hellen Hintergrund]',
+t1: c1 < 4 ? 'idle' : c1 < 9 ? 'busy' : 'ok', svOk: 'Gespeichert · ' + pad(now.getHours()) + ':' + pad(now.getMinutes()),
+t2: c2 < 7 ? '' : c2 < 11 ? 's1' : c2 < 13 ? 's2' : c2 < 21 ? 's3' : '', t2idle: !(c2 >= 13 && c2 < 21), t2done: c2 >= 13 && c2 < 21,
+t3: t % 16 >= 8 ? 'on' : '', t3l: t % 16 >= 8 ? 'Gemerkt' : 'Merken',
+t4: c4 >= 8, t4n: c4 < 8, t4c: c4 >= 8 ? 'on' : '', t4a: c4 >= 8 ? '[Dateiname] angefügt' : 'Datei hierher ziehen oder auswählen', t4b: c4 >= 8 ? 'Klicken zum Entfernen' : 'oder später nachreichen',
+wA: alt(25), wB: !alt(25), words,
+oA: alt(20), oB: !alt(20), od: [{ n: 3, dl: '150ms' }, { n: 2, dl: '260ms' }],
+d7a: dots(10, 0), d7b: dots(18, 10),
+t8: secs.map(([n, c], i) => ({ name: n, cls: i < ph ? 'done' : (i === ph ? 'cur' : ''), count: (i < ph ? c : 0) + '/' + c })),
+cA: alt(20), cB: !alt(20),
+t10: ['Keine', 'Morgen früh', 'In 3 Tagen', 'Vor der Frist'].map((l, i) => ({ label: l, cls: i === sel10 ? 'sel' : '' })),
+t11: t % 20 >= 10 ? 'sent' : '', t11l: t % 20 >= 10 ? 'Link gesendet' : 'Fortsetzen-Link per E-Mail',
+t12: opts.map((l, i) => ({ label: l, badge: i === sel12 ? '✓' : 'ABC'[i], cls: i === sel12 ? 'sel flash' : '' }))
+};
+}
+}
+</script>
+</body>
+</html>
