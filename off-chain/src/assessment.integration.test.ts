@@ -48,7 +48,7 @@ suite("Assessment escrow on Yaci", () => {
         acceptBy: start + 90000 };
       const funding = await escrow.fund(order, customer.wallet);
       const locked = (await confirm(funding)).find(u => u.output.address === escrow.address)!;
-      expect(locked.output.amount).toContainEqual({ unit: "lovelace", quantity: "5000000" });
+      expect(locked.output.amount).toContainEqual(expect.objectContaining({ unit: "lovelace", quantity: "5000000" }));
       let state = locked;
       let delivery;
       if (decision !== "refundLate") {

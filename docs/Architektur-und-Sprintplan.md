@@ -37,6 +37,8 @@ flowchart LR
     Fall <-->|"Escrow-Status · Fingerprint-Nachweis"| Cardano["Cardano"]
 ```
 
+Das [3PA-Fachprofil](3PA-Fachprofil.md) ergänzt die Lieferantenprüfung um Triage, verantwortungsabhängiges Routing, Risikomatrix und unabhängige Freigabe.
+
 ### Fachliches Datenmodell und Erweiterung
 
 | Bereich | Was er enthält | Wie wir ihn erweitern |
@@ -60,7 +62,7 @@ Der fachliche Zusammenhang lautet **Kriterium → Frage → Kundenantwort und Na
 |---|---|---|
 | Ein Monorepo | `cardano-init` mit Aiken, MeshJS und Yaci DevKit als Ausgangspunkt. Struktur und Versionen des erzeugten Projekts vor dem Einbau prüfen und im Lockfile festhalten. | Validator, Transaktionsbau, Demo-App und reproduzierbare Checks gemeinsam versionieren. |
 | Weboberfläche | React, TypeScript, CSS-Variablen für XPORTAL-Gestaltung und `lucide-react` für Standard-Icons. Komponenten für Aufgabenstatus, Formulare und Dateiaktionen. | Kundeneinstieg, Prüfung, Download und lokale Fingerprint-Prüfung. |
-| Anwendung | Ein Node.js-Prozess mit TypeScript. Vorhandenes Web-Framework prüfen. Bei leerem Scaffold React/Vite und ein schlanker Fastify-Server auf derselben Origin. SQLite für die Demo oder vorhandene Database-Anbindung verwenden, wenn sie reproduzierbar ist. | Sitzungen, Rollen, Fälle, Fragebogenversionen, Bewertung, Bericht und Cardano-Status. |
+| Anwendung | Ein Node.js-Prozess mit TypeScript. Vorhandenes Web-Framework prüfen. Bei leerem Scaffold React/Vite und ein schlanker Fastify-Server auf derselben Origin. PostgreSQL speichert Antworten und Einreichungen pro Mandant und Fall mit Revision. | Sitzungen, Rollen, Fälle, Fragebogenversionen, Bewertung, Bericht und Cardano-Status. |
 | Dateien | Feste PDF-Bytes und Nachweise in einem privaten lokalen Verzeichnis außerhalb des Webroots. Metadata im Fall. Zugriff per autorisierter Download-Route. | Bericht einmal erzeugen, freigeben, speichern und bei jedem Download dieselben Bytes liefern. |
 | Cardano | Aiken-Validator und MeshJS für Transaktionen. Yaci für Devnet-Tests. Für Preprod zunächst einen der vorgesehenen Provider mit mitgebrachtem Schlüssel anbinden. | Verwahrung und Auszahlung der Test-ADA sowie belegbare Zuordnung des Fingerprints zum Auftrag. Wallets signieren. |
 | Betrieb | Der dokumentierte Startbefehl startet die Demo lokal. IONOS kann optional eine öffentliche Demo über HTTPS bereitstellen. Anbieterzugang und Schlüssel bleiben am Server. | Für die Einreichung genügt lokal startbares Preprod. Für öffentliches Hosting auf IONOS eigener Prozess, getrennte Daten und Prüfung der verfügbaren Ressourcen. |
@@ -89,7 +91,7 @@ Alle Zeiten gelten für Deutschland. Interne Abgabe am 13. Dezember um 15:00 Uhr
 | Do., 10.12., sofort bis 18:00 | Repo, Start-Commit, Sichtbarkeit und Teilnahme prüfen. Kickoff abwickeln. Toolchain im frischen Checkout prüfen. ContractsLibrary-Baustein auswählen. Zwei Test-Wallets und Provider vorbereiten. Zahlungsregeln festlegen. | Kickoff bestätigt. `just build` und `just test` laufen auf dem Ausgangsstand. Preprod-Provider antwortet, Wallets haben Test-ADA. |
 | Do. bis Fr., 11.12., 13:00 | Aiken-Validator, Daten und Transaktionsbau für Finanzierung, Registrierung, Auszahlung und Rückzahlung implementieren. Einen Beispiel-Commitment-Wert verwenden. | Lokales Devnet zeigt Auszahlung und Rückzahlung. Falsche Wallet, falscher Empfänger, falsche Auftragsreferenz und Aktion außerhalb der Frist werden abgelehnt. |
 | Fr., 11.12., bis 21:00 | Validator auf Preprod bereitstellen. Finanzieren, Fingerprint registrieren und auszahlen. Rückzahlung separat mit eigener Testfrist erproben, ohne den Demo-Lauf davon abhängig zu machen. | Bestätigte Transaktionsreferenzen pro Pfad dokumentiert. Bei Provider- oder Wallet-Problemen Ursachen beheben, bevor UI-Umfang wächst. |
-| Sa., 12.12., bis 18:00 | Versioniertes Prüfprofil mit zwei Fragen und zugeordneten Quellen laden. Fall-API, Senior-Freigabe, unveränderliche PDF, Download, Rollen und Prüfoberfläche verbinden. Danach bestehende CI-Elemente anwenden. | Ein unabhängiger Testlauf kommt von der Anfrage bis zum Download und zur Wallet-Auszahlung. Originaldatei passt, eine geänderte Datei fällt durch, fremder Fallzugriff wird verweigert. |
+| Sa., 12.12., bis 18:00 | Versioniertes Prüfprofil mit zwei Fragen und zugeordneten Quellen laden. Fall-API, Senior-Freigabe, unveränderliche PDF, Download, Rollen und Prüfoberfläche verbinden. Beim Web-Schritt die Kundenansichten aus docs/design übernehmen und serverseitiges Speichern sowie Wiederaufnahme prüfen. | Ein unabhängiger Testlauf kommt von der Anfrage bis zum Download und zur Wallet-Auszahlung. Originaldatei passt, eine geänderte Datei fällt durch, fremder Fallzugriff wird verweigert. |
 | Sa. ab 18:00 bis So., 13.12., 12:00 | Fehler aus dem kompletten Testlauf korrigieren. README, `.env.example`, Testbelege, Script-Adressen und ggf. Policy-IDs dokumentieren. Frischer Checkout mit fremdem Provider-Key. | `just build`, `just test`, Devnet-E2E und der dokumentierte Startbefehl funktionieren. Demo mit zwei Wallets ist reproduzierbar. |
 | So., 13.12., 12:00–15:00 | Abgabe-Commit festlegen, Intake- und Abgabeangaben vergleichen, finale Formulare prüfen und absenden. | Eingereichter SHA entspricht dem geprüften Checkout. Bestätigung festgehalten. Vier Stunden Puffer bis zur offiziellen Frist. |
 
