@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Prüfer · Fälle</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}html{scrollbar-gutter:stable}
+.xl{--bg:#f6f7f6;--panel:#fff;--panel2:#f4f5f4;--ink:#0b0d0c;--body:#3d4340;--muted:#6b716e;--line:#e5e8e6;--line2:#d3d8d5;--brand:#17643b;--on-brand:#fff;--brand-soft:#ebf4ee;--brand-text:#14532d;--attn-fill:#eef0fe;--attn-text:#3a3db0;--red-fill:#fdf0ee;--red-text:#a3261b;--blue-fill:#f0f3f6;--blue-text:#334255;--glow:0 6px 18px -10px rgb(23 100 59/.6);--shadow:0 1px 2px rgb(16 24 20/.05),0 10px 28px -18px rgb(16 24 20/.18);background:var(--bg)}
+.xd{--bg:#101c17;--panel:rgb(16 34 25/.78);--panel2:rgb(255 255 255/.045);--ink:#f2f7f3;--body:rgb(232 242 235/.86);--muted:rgb(220 233 225/.66);--line:rgb(255 255 255/.09);--line2:rgb(255 255 255/.2);--brand:#ade6b7;--on-brand:#0b2817;--brand-soft:rgb(173 230 183/.12);--brand-text:#ade6b7;--attn-fill:rgb(150 158 255/.15);--attn-text:#c7caff;--red-fill:rgb(255 120 105/.13);--red-text:#ffa69c;--blue-fill:rgb(170 190 210/.12);--blue-text:#cdd8e4;--glow:0 0 0 1px rgb(173 230 183/.35),0 10px 28px -8px rgb(173 230 183/.45);--shadow:0 30px 70px -30px rgb(0 0 0/.65),inset 0 1px 0 rgb(255 255 255/.06);background:radial-gradient(ellipse at 10% 0%,#233b30,transparent 62%),linear-gradient(150deg,#1a2b23,#101c17 85%)}
+.xl,.xd{font-family:Geist,system-ui,sans-serif;color:var(--body);-webkit-font-smoothing:antialiased}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);backdrop-filter:blur(28px) saturate(125%)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--ink);font:500 14px/1 Geist,sans-serif;text-decoration:none;cursor:pointer;white-space:nowrap;transition:background .15s,box-shadow .15s,opacity .15s}
+.btn.p{background:var(--brand);border-color:var(--brand);color:var(--on-brand);box-shadow:var(--glow)}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font:500 12px/1.2 Geist,sans-serif;white-space:nowrap}
+.ok{background:var(--brand-soft);color:var(--brand-text)}.attn{background:var(--attn-fill);color:var(--attn-text)}.bad{background:var(--red-fill);color:var(--red-text)}.info{background:var(--blue-fill);color:var(--blue-text)}.mute{background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
+.lbl{font:500 12px/1.35 Geist,sans-serif;color:var(--muted)}
+:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px}
+.t th,.t td{text-align:left;vertical-align:middle;padding:14px 16px;border-bottom:1px solid var(--line)}
+.t thead th{color:var(--muted);font-weight:500;font-size:12px;padding-top:10px;padding-bottom:10px}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+.bar{display:flex;align-items:center;gap:12px;height:64px;padding:0 12px 0 20px;box-sizing:border-box;flex-wrap:nowrap;overflow:hidden}.bar>*{flex:none}.bar nav{display:flex;gap:4px}.bar nav a{display:inline-flex;align-items:center;height:40px;padding:0 16px;border-radius:999px;color:var(--body);text-decoration:none;font-size:14px;font-weight:500;transition:background .15s,color .15s}.bar nav a:hover{background:var(--panel2)}.bar nav a[aria-current]{background:var(--brand-soft);color:var(--brand-text)}.sep{width:1px;height:22px;background:var(--line2)}.av{width:40px;height:40px;border-radius:999px;background:var(--brand-soft);color:var(--brand-text);display:grid;place-items:center;font:500 13px Geist,sans-serif;border:0}
+.tg{position:relative;display:inline-flex;gap:2px;padding:3px;border-radius:999px;border:1px solid var(--line);background:var(--panel2)}
+.tg i{position:absolute;left:3px;top:3px;width:34px;height:34px;border-radius:999px;background:var(--panel);box-shadow:0 1px 2px rgb(0 0 0/.12),0 0 0 1px var(--line);transform:translateX(calc(var(--k) * 36px));transition:transform .35s cubic-bezier(.3,.7,.2,1)}
+.tg button{position:relative;z-index:1;width:34px;height:34px;border:0;border-radius:999px;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;padding:0;transition:color .2s}
+.tg button[aria-checked=true]{color:var(--ink)}.tg button:hover{color:var(--ink)}
+</style>
+</helmet>
+<div class="{{theme}}" style="min-height: 1000px; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
+
+<header class="card bar">
+<img src="{{logo}}" alt="XPORTAL" style="width: 112px; height: auto">
+<span class="sep"></span>
+<nav aria-label="Prüfteam"><a href="#" aria-current="page">Fälle</a><sc-if value="{{senior}}" hint-placeholder-val="{{ false }}"><a href="Pionier-Auftraege.dc.html">Eigene Kunden</a></sc-if><a href="#">Wissensbasis</a><a href="#">Prüfprofile</a><sc-if value="{{admin}}" hint-placeholder-val="{{ true }}"><a href="#" style="gap: 8px">Pioniere und Lizenzen<span class="chip attn">neu</span></a><a href="#">Zahlungen und Cardano</a></sc-if></nav>
+<span style="flex: 1"></span>
+<div class="tg" role="radiogroup" aria-label="Darstellung" style="--k: {{tk}}"><i></i><button role="radio" aria-checked="{{selSystem}}" aria-label="System" title="System" onClick="{{setSystem}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></button><button role="radio" aria-checked="{{selLight}}" aria-label="Hell" title="Hell" onClick="{{setLight}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button><button role="radio" aria-checked="{{selDark}}" aria-label="Dunkel" title="Dunkel" onClick="{{setDark}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg></button></div>
+<span class="chip mute">{{roleLabel}}</span>
+<button class="av" aria-label="Konto"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"></circle><path d="M20 21a8 8 0 0 0-16 0"></path></svg></button>
+</header>
+
+<div style="width: 100%; max-width: 1200px; margin: 0 auto; padding: 8px 8px 48px; box-sizing: border-box">
+<main class="card" style="padding: 24px; display: flex; flex-direction: column; gap: 24px; box-sizing: border-box">
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; flex-direction: column; gap: 6px"><span class="lbl">{{scope}}</span><h1 style="margin: 0; font-size: 28px; line-height: 1.15; letter-spacing: -0.028em; font-weight: 500; color: var(--ink)">Fälle</h1></div>
+<div style="display: flex; gap: 10px; flex-wrap: wrap"><label style="display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 999px; min-width: 240px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg><input placeholder="Fall, Kunde, Frage suchen" aria-label="Suchen" style="border: 0; background: transparent; color: var(--ink); font: 14px Geist, sans-serif; outline: none; flex: 1; min-width: 0"></label><sc-if value="{{admin}}" hint-placeholder-val="{{ true }}"><button class="btn p">Fall anlegen</button></sc-if></div>
+</div>
+
+<div role="tablist" aria-label="Filter" style="display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); align-self: flex-start; flex-wrap: wrap">
+<button role="tab" aria-selected="true" class="btn" style="min-height: 36px; border-color: transparent; background: var(--brand); color: var(--on-brand)">Bei mir</button>
+<button role="tab" aria-selected="false" class="btn" style="min-height: 36px; border-color: transparent">Wartet auf Kunde</button>
+<button role="tab" aria-selected="false" class="btn" style="min-height: 36px; border-color: transparent">Transaktion ausstehend</button>
+<button role="tab" aria-selected="false" class="btn" style="min-height: 36px; border-color: transparent">Abgeschlossen</button>
+</div>
+
+<div style="overflow-x: auto; border: 1px solid var(--line); border-radius: 14px">
+<table class="t" style="min-width: 900px">
+<thead><tr><th scope="col" style="width: 24%">Fall</th><th scope="col" style="width: 13%">Phase</th><th scope="col" style="width: 15%">Zuständigkeit</th><th scope="col" style="width: 22%">Nächste Aktion</th><th scope="col" style="width: 14%">Cardano</th><th scope="col" style="width: 12%">Team</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight: 500; color: var(--ink)">[Kunde A]<span class="lbl" style="display: block; font-weight: 400">Lieferant und Softwareprodukt · Wissensbasis 1.0.0</span></th><td>Prüfung</td><td><span class="chip ok">Aktion erforderlich</span></td><td><a href="Pruefer-Arbeitsplatz.dc.html" style="color: var(--brand-text); font-weight: 500">Bewertung A6.2.2 abschließen</a></td><td><span class="chip ok">Hinterlegt</span></td><td>[Senior]</td></tr>
+<tr><th scope="row" style="font-weight: 500; color: var(--ink)">[Kunde B]<span class="lbl" style="display: block; font-weight: 400">Lieferant und Softwareprodukt · Wissensbasis 1.0.0</span></th><td>Auftrag</td><td><span class="chip ok">Aktion erforderlich</span></td><td><a href="#" style="color: var(--brand-text); font-weight: 500">Fragenauswahl freigeben</a></td><td><span class="chip mute">–</span></td><td>[Senior]</td></tr>
+<tr><th scope="row" style="font-weight: 500; color: var(--ink)">[Kunde C]<span class="lbl" style="display: block; font-weight: 400">Lieferant und Softwareprodukt · Wissensbasis 1.0.0</span></th><td>Bericht</td><td><span class="chip info">Transaktion</span></td><td>Registrierung wird bestätigt</td><td><span class="chip attn"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56"></path></svg>Ausstehend</span></td><td>[Senior]</td></tr>
+<tr><th scope="row" style="font-weight: 500; color: var(--ink)">[Kunde D]<span class="lbl" style="display: block; font-weight: 400">Lieferant und Softwareprodukt · Wissensbasis 1.0.0</span></th><td>Fragen</td><td><span class="chip mute">Beim Kunden</span></td><td>Kunde beantwortet Frage 14 von [n]</td><td><span class="chip ok">Hinterlegt</span></td><td>[Senior]</td></tr>
+<tr><th scope="row" style="font-weight: 500; color: var(--ink)">[Kunde E]<span class="lbl" style="display: block; font-weight: 400">Lieferant und Softwareprodukt · Wissensbasis 1.0.0</span></th><td>Bericht</td><td><span class="chip mute">Beim Kunden</span></td><td>Annahme und Auszahlung offen</td><td><span class="chip ok">Verankert</span></td><td>[Senior]</td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted)">Phase, Zuständigkeit und nächste Aktion liefert die Fall-API je Rolle. Cardano zeigt nur bestätigte Zustände, Ausstehendes in Indigo.</p>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"modus":{"editor":"enum","options":["hell","dunkel","system"],"default":"hell"},"rolle":{"editor":"enum","options":["Senior","Admin"],"default":"Senior"},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+componentDidUpdate(pp) { if (pp.modus !== this.props.modus) this.setState({ mode: null }); }
+renderVals() {
+const s = this.state || {};
+const mode = s.mode || ({ hell: 'light', dunkel: 'dark', system: 'system' })[this.props.modus ?? 'hell'] || 'light';
+let glas = mode === 'dark';
+if (mode === 'system') { try { glas = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { glas = false; } }
+const admin = (this.props.rolle ?? 'Senior') === 'Admin';
+return {
+theme: glas ? 'xd' : 'xl',
+tk: { system: 0, light: 1, dark: 2 }[mode],
+selSystem: String(mode === 'system'), selLight: String(mode === 'light'), selDark: String(mode === 'dark'),
+setSystem: () => this.setState({ mode: 'system' }), setLight: () => this.setState({ mode: 'light' }), setDark: () => this.setState({ mode: 'dark' }),
+logo: glas ? '[Logo für dunklen Hintergrund]' : '[Logo für hellen Hintergrund]',
+admin, senior: !admin, roleLabel: admin ? 'Admin · alle Fälle' : 'Senior Assessor',
+scope: admin ? 'Alle Fälle der Organisation' : 'Meine Fälle'
+};
+}
+}
+</script>
+</body>
+</html>

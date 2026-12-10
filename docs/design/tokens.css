@@ -1,0 +1,125 @@
+/*
+ * XPORTAL Cybersecurity Assessment: Design-Tokens
+ * Quelle: Design-Canvas (Stand 10.12.2026). Werte 1:1 aus den Boards übernommen.
+ *
+ * Darstellung: data-theme="light" | "dark" | "system" am <html>.
+ * "system" folgt prefers-color-scheme. Standard ist hell.
+ * Die Boards im Canvas nutzen dafür die Klassen .xl (hell) und .xd (dunkel, Glas).
+ */
+
+@import url("https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap");
+
+:root,
+[data-theme="light"] {
+  --bg:#f6f7f6;
+  --panel:#fff;
+  --panel2:#f4f5f4;
+  --ink:#0b0d0c;
+  --body:#3d4340;
+  --muted:#6b716e;
+  --line:#e5e8e6;
+  --line2:#d3d8d5;
+  --brand:#17643b;
+  --on-brand:#fff;
+  --brand-soft:#ebf4ee;
+  --brand-text:#14532d;
+  --attn-fill:#eef0fe;
+  --attn-text:#3a3db0;
+  --red-fill:#fdf0ee;
+  --red-text:#a3261b;
+  --blue-fill:#f0f3f6;
+  --blue-text:#334255;
+  --glow:0 6px 18px -10px rgb(23 100 59/.6);
+  --shadow:0 1px 2px rgb(16 24 20/.05),0 10px 28px -18px rgb(16 24 20/.18);
+
+  --page-bg: var(--bg);
+
+  /* Schrift */
+  --font: Geist, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+
+  /* Maße, in jeder Ansicht gleich, damit beim Wechseln nichts springt */
+  --header-h: 64px;
+  --content-max: 1200px;
+  --space-1: 8px;
+  --space-2: 12px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --card-pad: 24px;
+  --card-radius: 16px;
+  --field-pad: 16px;
+  --field-radius: 12px;
+  --control-h: 44px;
+  --control-h-main: 48px;
+  --pill: 999px;
+}
+
+[data-theme="light"],
+:root:not([data-theme]) {
+  background: var(--bg);
+}
+
+[data-theme="dark"] {
+  --bg:#101c17;
+  --panel:rgb(16 34 25/.78);
+  --panel2:rgb(255 255 255/.045);
+  --ink:#f2f7f3;
+  --body:rgb(232 242 235/.86);
+  --muted:rgb(220 233 225/.66);
+  --line:rgb(255 255 255/.09);
+  --line2:rgb(255 255 255/.2);
+  --brand:#ade6b7;
+  --on-brand:#0b2817;
+  --brand-soft:rgb(173 230 183/.12);
+  --brand-text:#ade6b7;
+  --attn-fill:rgb(150 158 255/.15);
+  --attn-text:#c7caff;
+  --red-fill:rgb(255 120 105/.13);
+  --red-text:#ffa69c;
+  --blue-fill:rgb(170 190 210/.12);
+  --blue-text:#cdd8e4;
+  --glow:0 0 0 1px rgb(173 230 183/.35),0 10px 28px -8px rgb(173 230 183/.45);
+  --shadow:0 30px 70px -30px rgb(0 0 0/.65),inset 0 1px 0 rgb(255 255 255/.06);
+  background:radial-gradient(ellipse at 10% 0%,#233b30,transparent 62%),linear-gradient(150deg,#1a2b23,#101c17 85%);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] {
+    --bg:#101c17;
+    --panel:rgb(16 34 25/.78);
+    --panel2:rgb(255 255 255/.045);
+    --ink:#f2f7f3;
+    --body:rgb(232 242 235/.86);
+    --muted:rgb(220 233 225/.66);
+    --line:rgb(255 255 255/.09);
+    --line2:rgb(255 255 255/.2);
+    --brand:#ade6b7;
+    --on-brand:#0b2817;
+    --brand-soft:rgb(173 230 183/.12);
+    --brand-text:#ade6b7;
+    --attn-fill:rgb(150 158 255/.15);
+    --attn-text:#c7caff;
+    --red-fill:rgb(255 120 105/.13);
+    --red-text:#ffa69c;
+    --blue-fill:rgb(170 190 210/.12);
+    --blue-text:#cdd8e4;
+    --glow:0 0 0 1px rgb(173 230 183/.35),0 10px 28px -8px rgb(173 230 183/.45);
+    --shadow:0 30px 70px -30px rgb(0 0 0/.65),inset 0 1px 0 rgb(255 255 255/.06);
+    background:radial-gradient(ellipse at 10% 0%,#233b30,transparent 62%),linear-gradient(150deg,#1a2b23,#101c17 85%);
+  }
+}
+@media (prefers-color-scheme: light) {
+  [data-theme="system"] {
+    background: var(--bg);
+  }
+}
+
+html {
+  font-family: var(--font);
+  color: var(--body);
+  -webkit-font-smoothing: antialiased;
+  scrollbar-gutter: stable;
+  min-height: 100%;
+}
+body { margin: 0; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
