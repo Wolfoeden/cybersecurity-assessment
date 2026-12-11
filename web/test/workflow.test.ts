@@ -48,6 +48,12 @@ test("Kundenfall: Fallrechte, konkurrierende Entwürfe, Übergabe und unverände
       key: "mfa",
       answer: { ...emptyAnswer(), choice: "Umgesetzt" },
     };
+    assert.equal((await req(cust, "PUT", "/answer", body)).statusCode, 409);
+    assert.equal(
+      (await req(cust, "POST", "/scope", { revision: 0 })).statusCode,
+      200,
+    );
+    body.revision = 1;
     const attempts = await Promise.all([
       req(cust, "PUT", "/answer", body),
       req(cust, "PUT", "/answer", body),
@@ -58,7 +64,7 @@ test("Kundenfall: Fallrechte, konkurrierende Entwürfe, Übergabe und unverände
         await req(cust, "PUT", "/answer", {
           ...body,
           key: "review",
-          revision: 2,
+          revision: 4,
         })
       ).statusCode,
       409,
@@ -68,13 +74,13 @@ test("Kundenfall: Fallrechte, konkurrierende Entwürfe, Übergabe und unverände
         await req(cust, "PUT", "/answer", {
           ...body,
           key: "review",
-          revision: 1,
+          revision: 2,
         })
       ).statusCode,
       200,
     );
     assert.equal(
-      (await req(cust, "POST", "/submit", { revision: 2 })).statusCode,
+      (await req(cust, "POST", "/submit", { revision: 3 })).statusCode,
       200,
     );
     assert.equal(
@@ -86,7 +92,7 @@ test("Kundenfall: Fallrechte, konkurrierende Entwürfe, Übergabe und unverände
       finding: "Kein belastbarer Nachweis.",
       recommendation: "Nachweis einreichen.",
     };
-    const release = { revision: 3, reviews: { mfa: rating, review: rating } };
+    const release = { revision: 4, reviews: { mfa: rating, review: rating } };
     assert.equal((await req(sr, "POST", "/release", release)).statusCode, 200);
     assert.equal((await req(sr, "POST", "/release", release)).statusCode, 409);
     const first = await req(cust, "GET", "/report.pdf");

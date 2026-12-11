@@ -21,3 +21,16 @@ CREATE INDEX IF NOT EXISTS portal_cases_senior ON portal_cases(tenant,senior);
 CREATE TABLE IF NOT EXISTS portal_payment (
  case_id uuid PRIMARY KEY REFERENCES portal_cases(id), hash text NOT NULL, unsigned text NOT NULL, signed text
 );
+ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS auth_subject text;
+CREATE UNIQUE INDEX IF NOT EXISTS portal_users_subject ON portal_users(auth_subject);
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='portal_users_entry_role') THEN
+   ALTER TABLE portal_users DROP CONSTRAINT IF EXISTS portal_users_role_check;
+   ALTER TABLE portal_users ADD CONSTRAINT portal_users_entry_role CHECK(role IN ('customer','senior','pioneer'));
+ END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS portal_login_flows(token text PRIMARY KEY, flow jsonb NOT NULL, expires timestamptz NOT NULL);
+CREATE INDEX IF NOT EXISTS portal_login_flow_expiry ON portal_login_flows(expires);
+CREATE TABLE IF NOT EXISTS portal_entry_details(user_id text PRIMARY KEY REFERENCES portal_users(id), details text NOT NULL);
+ALTER TABLE portal_cases ADD COLUMN IF NOT EXISTS scope_confirmed timestamptz;
+ALTER TABLE portal_sessions ADD COLUMN IF NOT EXISTS case_session text;

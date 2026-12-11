@@ -1,3 +1,18 @@
+export function tabId(): string {
+  let tab = sessionStorage.getItem("portal.tab");
+  if (!tab) {
+    tab = crypto.randomUUID();
+    sessionStorage.setItem("portal.tab", tab);
+  }
+  return tab;
+}
+export function newTab() {
+  sessionStorage.setItem("portal.tab", crypto.randomUUID());
+}
+let actorId = "";
+export function setActor(id: string) {
+  actorId = id;
+}
 export async function api<T>(
   url: string,
   method = "GET",
@@ -5,7 +20,11 @@ export async function api<T>(
 ): Promise<T> {
   const r = await fetch(url, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: {
+      "X-Portal-Tab": tabId(),
+      ...(actorId ? { "X-Portal-Actor": actorId } : {}),
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await r.json();

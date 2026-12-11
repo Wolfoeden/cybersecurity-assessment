@@ -63,6 +63,7 @@ export interface Chain {
   customerKey?: string;
 }
 export interface CaseView {
+  scopeConfirmed?: string | null;
   paymentHash?: string;
   id: string;
   name: string;
@@ -78,7 +79,8 @@ export interface CaseView {
   released: string | null;
 }
 export interface Identity {
-  role: "customer" | "senior";
+  existingCases?: boolean;
+  role: "customer" | "senior" | "pioneer";
   name: string;
   id: string;
 }

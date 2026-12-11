@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createServer } from "node:http";
+import { randomUUID, createHash } from "node:crypto";
+import { connect } from "../server/db.ts";
+import { appFor } from "../server/app.ts";
+import { provision } from "../server/provision.ts";
+
+test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identitätsdienst", async () => {
+  delete process.env.PORTAL_CASE_BACKEND;
+  let email = "kunde@example.test",
+    subject = randomUUID(),
+    challenge = "";
+  const auth = createServer(async (req, res) => {
+    if (req.url?.startsWith("/api/nis2/agent")) {
+      const cookie = req.headers.cookie?.split("=")[1];
+      assert.ok(cookie?.startsWith("base64-"));
+      assert.equal(
+        JSON.parse(Buffer.from(cookie!.slice(7), "base64url").toString())
+          .access_token,
+        "test-access",
+      );
+      assert.equal(req.headers["x-forwarded-host"], "dev.x-portal.eu");
+      assert.equal(
+        new URL(req.url, "http://local").searchParams.get("path"),
+        "/cases",
+      );
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify([{ id: "3PA-2026-011", step: "erhebung" }]));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const b of req) chunks.push(b);
+    const input = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    res.setHeader("Content-Type", "application/json");
+    if (req.url?.startsWith("/auth/v1/otp")) {
+      assert.equal(
+        new URL(req.url, "http://local").searchParams.get("redirect_to"),
+        "https://dev.x-portal.eu/auth/callback?lang=de&workspace=nis2",
+      );
+      res.end("{}");
+      return;
+    }
+    if (req.url?.startsWith("/auth/v1/token")) {
+      assert.equal(
+        createHash("sha256").update(input.code_verifier).digest("base64url"),
+        challenge,
+      );
+    } else assert.equal(req.url, "/auth/v1/verify");
+    res.end(
+      JSON.stringify({
+        access_token: "test-access",
+        refresh_token: "test-refresh",
+        expires_in: 3600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        token_type: "bearer",
+        user: {
+          id: subject,
+          email,
+          email_confirmed_at: new Date().toISOString(),
+          aud: "authenticated",
+          user_metadata: {},
+        },
+      }),
+    );
+  });
+  await new Promise<void>((ok) => auth.listen(0, "127.0.0.1", ok));
+  const port = (auth.address() as { port: number }).port;
+  process.env.PORTAL_AUTH_URL = "http://127.0.0.1:" + port;
+  process.env.PORTAL_AUTH_PUBLIC_KEY = "public-test";
+  const db = await connect("memory://");
+  const app = await appFor(db);
+  try {
+    const fixture = await provision(db, "Testfall");
+    const senior = await app.inject({
+      method: "POST",
+      url: "/api/login",
+      payload: {
+        email: fixture.senior.email,
+        password: fixture.senior.password,
+      },
+    });
+    const invitation = await app.inject({
+      method: "POST",
+      url: "/api/invitations",
+      cookies: { session: senior.cookies[0].value },
+      payload: { email, name: "Eingeladener Kunde" },
+    });
+    assert.equal(invitation.statusCode, 200);
+    const caseId = invitation.json().id;
+    async function login(
+      provider: "email" | "google",
+      journey: "customer" | "pioneer",
+      id: string | null,
+    ) {
+      const start = await app.inject({
+        method: "POST",
+        url: "/api/auth/start",
+        payload: { provider, email, journey, caseId: id, tab: randomUUID() },
+      });
+      assert.equal(start.statusCode, 200, start.body);
+      const token = start.cookies[0].value;
+      if (provider === "google")
+        challenge = new URL(start.json().url).searchParams.get(
+          "code_challenge",
+        )!;
+      const path =
+        provider === "google"
+          ? "/auth/callback?code=test-code"
+          : "/auth/callback?token_hash=test-hash&type=email";
+      const r = await app.inject({
+        url: path,
+        cookies: { portal_login: token },
+      });
+      assert.equal(r.statusCode, 302);
+      const session = r.cookies.find((v) => v.name === "session")?.value;
+      assert.ok(session, "Callback muss eine Sitzung erzeugen");
+      assert.equal(
+        (await app.inject({ url: path, cookies: { portal_login: token } }))
+          .headers.location,
+        "/?anmeldung=abgelaufen",
+      );
+      return session;
+    }
+    const customer = await login("email", "customer", caseId);
+    const cases = await app.inject({
+      url: "/api/cases",
+      cookies: { session: customer },
+    });
+    assert.deepEqual(
+      cases.json().map((c: { id: string }) => c.id),
+      [caseId],
+    );
+    email = "pionier@example.test";
+    subject = randomUUID();
+    const pioneer = await login("google", "pioneer", null);
+    assert.equal(
+      (
+        await app.inject({ url: "/api/me", cookies: { session: pioneer } })
+      ).json().role,
+      "pioneer",
+    );
+    assert.equal(
+      (
+        await app.inject({
+          url: "/api/cases/" + caseId,
+          cookies: { session: pioneer },
+        })
+      ).statusCode,
+      404,
+    );
+    process.env.PORTAL_CASE_BACKEND = "http://127.0.0.1:" + port;
+    process.env.PORTAL_CASE_SESSION_KEY = "ab".repeat(32);
+    const integrated = await appFor(db);
+    try {
+      const start = await integrated.inject({
+        method: "POST",
+        url: "/api/auth/start",
+        payload: {
+          provider: "email",
+          email,
+          journey: "customer",
+          caseId: "3PA-2026-011",
+          tab: randomUUID(),
+        },
+      });
+      assert.equal(start.statusCode, 200);
+      const callback = await integrated.inject({
+        url: "/auth/callback?token_hash=test-hash&type=email",
+        cookies: { portal_login: start.cookies[0].value },
+      });
+      assert.equal(callback.headers.location, "/?fall=3PA-2026-011");
+      const session = callback.cookies.find((v) => v.name === "session")?.value;
+      assert.ok(session);
+      assert.equal(
+        (await integrated.inject({ url: "/api/assessment/cases" })).statusCode,
+        401,
+      );
+      const res = await integrated.inject({
+        url: "/api/assessment/cases",
+        cookies: { session },
+      });
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(res.json()[0].id, "3PA-2026-011");
+      assert.equal(
+        (
+          await integrated.inject({
+            url: "/api/assessment/cases",
+            cookies: { session },
+            headers: { "x-portal-actor": randomUUID() },
+          })
+        ).statusCode,
+        401,
+      );
+    } finally {
+      await integrated.close();
+      delete process.env.PORTAL_CASE_BACKEND;
+      delete process.env.PORTAL_CASE_SESSION_KEY;
+    }
+  } finally {
+    await app.close();
+    await db.close();
+    auth.close();
+    delete process.env.PORTAL_AUTH_URL;
+    delete process.env.PORTAL_AUTH_PUBLIC_KEY;
+  }
+});
