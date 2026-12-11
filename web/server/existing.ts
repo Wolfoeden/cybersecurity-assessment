@@ -38,7 +38,7 @@ const casePath = new RegExp("^/cases/" + caseId + "(?:/audit)?$");
 const writePath = new RegExp(
   "^/cases/" +
     caseId +
-    "/(?:claim|pilot/ack|scope/confirm-customer|tasks/[A-Za-z0-9-]+/(?:draft|submit))$",
+    "/(?:claim|pilot/ack|evidence|scope/(?:confirm-customer|customer-input|request-change)|process/(?:name-participants|fact-feedback|customer-decision)|work-items/[A-Za-z0-9-]+/submit|tasks/[A-Za-z0-9-]+/(?:draft|submit))$",
 );
 const fallbackPath = "/nis2/?arbeitsplatz=1";
 
@@ -89,6 +89,43 @@ export function existingCaseRoutes(
     );
   }
 
+  function send(
+    route: string,
+    req: FastifyRequest,
+    cookies: readonly (readonly [string, string])[],
+    method = req.method,
+  ) {
+    const upstream = new URL("/api/nis2/agent", backend());
+    upstream.searchParams.set("agent", "1");
+    upstream.searchParams.set("path", route);
+    const query = req.query as Record<string, string>;
+    for (const key of ["tenant_id", "role"])
+      if (typeof query[key] === "string")
+        upstream.searchParams.set(key, query[key]);
+    return fetch(upstream, {
+      method,
+      headers: {
+        "X-Forwarded-Host": origin.hostname,
+        "X-Forwarded-Proto": origin.protocol.slice(0, -1),
+        Origin: origin.origin,
+        "Content-Type": req.headers["content-type"] ?? "application/json",
+        Cookie: cookies.map((pair) => pair.join("=")).join("; "),
+      },
+      body:
+        method !== "POST"
+          ? undefined
+          : Buffer.isBuffer(req.body)
+            ? new Uint8Array(req.body)
+            : JSON.stringify(req.body ?? {}),
+      redirect: "error",
+      signal: AbortSignal.timeout(route.endsWith("/evidence") ? 65000 : 15000),
+    }).catch(() => null);
+  }
+  app.addContentTypeParser(
+    /^multipart\/form-data(?:\s*;|$)/i,
+    { parseAs: "buffer", bodyLimit: 10 * 1024 * 1024 + 64 * 1024 },
+    (_req, body, done) => done(null, body),
+  );
   app.post("/api/assessment/workspace", async (req, reply) => {
     const { id } = z
       .object({
@@ -103,6 +140,37 @@ export function existingCaseRoutes(
       return reply
         .code(401)
         .send({ error: "Bitte erneut mit Ihrem XPORTAL-Konto anmelden." });
+    const response = await send("/memberships", req, cookies, "GET");
+    const memberships: { role: string; tenant_id: string }[] = response?.ok
+      ? await response.json()
+      : [];
+    const query = req.query as { role?: string; tenant_id?: string };
+    const allowed = memberships.filter(
+      (m) => !query.tenant_id || m.tenant_id === query.tenant_id,
+    );
+    const staff = allowed.some((m) =>
+      ["admin", "senior_assessor", "consultant"].includes(m.role),
+    );
+    if (!staff || query.role === "customer")
+      return reply
+        .code(403)
+        .send({ error: "Der Prüfarbeitsplatz ist dem Prüfteam vorbehalten." });
+    if (id) {
+      const selected = await send("/cases/" + id, req, cookies, "GET");
+      if (!selected?.ok)
+        return reply
+          .code(404)
+          .send({ error: "Dieser Prüffall steht Ihnen nicht zur Verfügung." });
+      const data = (await selected.json()) as {
+        viewer?: { case_role?: string };
+      };
+      if (!["senior", "junior", "team"].includes(data.viewer?.case_role ?? ""))
+        return reply
+          .code(403)
+          .send({
+            error: "Dieser Auftrag ist für Sie im Kundenbereich verfügbar.",
+          });
+    }
     for (const [name] of Object.entries(req.cookies)) {
       if (name === cookiePrefix || name.startsWith(cookiePrefix + "."))
         reply.clearCookie(name, { path: "/" });
@@ -115,12 +183,18 @@ export function existingCaseRoutes(
         secure,
         maxAge: 3600,
       });
-    return { url: fallbackPath + (id ? "&fall=" + encodeURIComponent(id) : "") + "#overview" };
+    return {
+      url:
+        fallbackPath +
+        (id ? "&fall=" + encodeURIComponent(id) : "") +
+        "#overview",
+    };
   });
 
   app.route({
     method: ["GET", "POST"],
     url: "/api/assessment/*",
+    bodyLimit: 10 * 1024 * 1024 + 64 * 1024,
     async handler(req, reply) {
       const params = req.params as { "*": string };
       const route = "/" + params["*"];
@@ -131,44 +205,25 @@ export function existingCaseRoutes(
           : route === "/cases" || writePath.test(route);
       if (!accepted)
         return reply.code(404).send({ error: "Unbekannte Aktion." });
+      if (Buffer.isBuffer(req.body) && !route.endsWith("/evidence"))
+        return reply.code(415).send({
+          error: "Nur im Bereich Nachweise können Dateien angefügt werden.",
+        });
       const cookies = await sessionCookies(req);
       if (!cookies)
         return reply
           .code(401)
           .send({ error: "Bitte erneut mit Ihrem XPORTAL-Konto anmelden." });
-      const upstream = new URL("/api/nis2/agent", backend());
-      upstream.searchParams.set("agent", "1");
-      upstream.searchParams.set("path", route);
-      const query = req.query as Record<string, string>;
-      for (const key of ["tenant_id", "role"])
-        if (typeof query[key] === "string")
-          upstream.searchParams.set(key, query[key]);
-      const response = await fetch(upstream, {
-        method: req.method,
-        headers: {
-          "X-Forwarded-Host": origin.hostname,
-          "X-Forwarded-Proto": origin.protocol.slice(0, -1),
-          Origin: origin.origin,
-          "Content-Type": "application/json",
-          Cookie: cookies.map((pair) => pair.join("=")).join("; "),
-        },
-        body:
-          req.method === "POST" ? JSON.stringify(req.body ?? {}) : undefined,
-        redirect: "error",
-        signal: AbortSignal.timeout(15000),
-      }).catch(() => null);
+      const response = await send(route, req, cookies);
       if (!response)
         return reply
           .code(503)
           .send({ error: "Die Fallbearbeitung ist gerade nicht erreichbar." });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body)
-        return reply
-          .code(response.ok ? 502 : response.status)
-          .send({
-            error:
-              body?.detail || "Die Anfrage konnte nicht verarbeitet werden.",
-          });
+        return reply.code(response.ok ? 502 : response.status).send({
+          error: body?.detail || "Die Anfrage konnte nicht verarbeitet werden.",
+        });
       return body;
     },
   });

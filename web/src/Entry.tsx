@@ -106,36 +106,21 @@ export function Entry() {
       setBusy(false);
     }
   }
-  const steps = customer
-    ? [
-        ["Anmelden", "mit deiner eingeladenen E-Mail-Adresse"],
-        ["Umfang prüfen", "Prüfauftrag und Prüfer ansehen"],
-        ["Fragen beantworten", "Nachweise ergänzen und einreichen"],
-      ]
-    : [
-        ["Anmelden", "mit einem Konto, das du schon hast"],
-        ["Profil prüfen", "vorbefüllt, du entscheidest, was sichtbar ist"],
-        ["Lizenz", "und deine eigenen Kunden prüfen"],
-      ];
+  const steps = [
+    ["Prüfauftrag", "Umfang und nächste Aufgabe sehen"],
+    ["Fragebogen", "Fragen beantworten und Nachweise ergänzen"],
+    ["Bericht", "Freigegebenes Ergebnis erhalten"],
+  ];
   return (
     <div className="entry">
       <section className="entry-intro">
         <b className="wordmark">XPORTAL</b>
         <div>
-          <span className="eyebrow">
-            {customer
-              ? "Kunden · Cybersecurity Assessment"
-              : "Pioniere · Cybersecurity Assessment"}
-          </span>
-          <h1>
-            {customer
-              ? "Dein Prüfauftrag. Von der ersten Frage bis zum Bericht."
-              : "Prüf mit. Im echten Fall, mit klarer Rolle."}
-          </h1>
+          <span className="eyebrow">Cybersecurity Assessment</span>
+          <h1>Ihr Sicherheits-Assessment</h1>
           <p>
-            {customer
-              ? "Öffne deinen Auftrag mit der E-Mail-Adresse, an die deine Einladung ging."
-              : "Leg dein Profil an, hol dir die Lizenz und prüf deine eigenen Kunden im selben Werkzeug wie das Prüfteam."}
+            Fragen beantworten, Nachweise einreichen und den freigegebenen
+            Bericht abrufen.
           </p>
         </div>
         <ol>
@@ -150,10 +135,10 @@ export function Entry() {
       </section>
       <section className="entry-access">
         <div className="card entry-card">
-          <h2>{customer ? "Zum Prüfauftrag" : "Anmelden"}</h2>
+          <h2>Mit XPORTAL anmelden</h2>
           <p>
-            Kein Passwort. Neu hier? Dein Konto entsteht bei der ersten
-            Anmeldung.
+            Mit einer Einladung verwenden Sie die E-Mail-Adresse, an die Ihr
+            Auftrag gesendet wurde.
           </p>
           {providers.map((v) => (
             <button
@@ -190,20 +175,11 @@ export function Entry() {
           </form>
           {sent && (
             <p role="status">
-              Bitte öffne den Anmeldelink aus deiner E-Mail in diesem Browser.
+              Bitte öffnen Sie den Anmeldelink aus Ihrer E-Mail in diesem
+              Browser.
             </p>
           )}
           {error && <p role="alert">{error}</p>}
-          <footer>
-            {customer ? (
-              <a href="/">Als Pionier anmelden</a>
-            ) : (
-              <>
-                Du willst prüfen lassen?{" "}
-                <a href="/?zugang=kunde">Prüfauftrag anfragen</a>
-              </>
-            )}
-          </footer>
         </div>
       </section>
     </div>

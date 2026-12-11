@@ -18,14 +18,15 @@ export async function api<T>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
+  const multipart = body instanceof FormData;
   const r = await fetch(url, {
     method,
     headers: {
       "X-Portal-Tab": tabId(),
       ...(actorId ? { "X-Portal-Actor": actorId } : {}),
-      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(body && !multipart ? { "Content-Type": "application/json" } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: multipart ? body : body ? JSON.stringify(body) : undefined,
   });
   const data = await r.json();
   if (!r.ok)

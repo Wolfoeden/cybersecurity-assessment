@@ -632,3 +632,21 @@ main:has(.entry) {
   white-space: normal;
   text-align: left;
 }
+@media print {
+  .app:has(.customer-report) header,
+  .app:has(.customer-report) main > :not(.customer-report),
+  .customer-report button {
+    display: none !important;
+  }
+  .customer-report {
+    box-shadow: none;
+    border: 0;
+    color: #111;
+    background: #fff;
+  }
+  .customer-report h2,
+  .customer-report h3 {
+    color: #111;
+    break-after: avoid;
+  }
+}

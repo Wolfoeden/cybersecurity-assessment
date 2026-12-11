@@ -11,7 +11,24 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
   let email = "kunde@example.test",
     subject = randomUUID(),
     challenge = "";
+  const makeUser = () => ({
+    id: subject,
+    email,
+    email_confirmed_at: new Date().toISOString(),
+    aud: "authenticated",
+    user_metadata: {},
+  });
   const auth = createServer(async (req, res) => {
+    if (req.url === "/auth/v1/user") {
+      res.setHeader("Content-Type", "application/json");
+      if (req.headers.authorization !== "Bearer test-access") {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ msg: "invalid token" }));
+        return;
+      }
+      res.end(JSON.stringify(makeUser()));
+      return;
+    }
     if (req.url?.startsWith("/api/nis2/agent")) {
       const cookie = req.headers.cookie?.split("=")[1];
       assert.ok(cookie?.startsWith("base64-"));
@@ -21,11 +38,26 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
         "test-access",
       );
       assert.equal(req.headers["x-forwarded-host"], "dev.x-portal.eu");
-      assert.equal(
-        new URL(req.url, "http://local").searchParams.get("path"),
-        "/cases",
-      );
+      const path = new URL(req.url, "http://local").searchParams.get("path");
       res.setHeader("Content-Type", "application/json");
+      if (path === "/memberships") {
+        res.end(
+          JSON.stringify([{ tenant_id: "tenant_test", role: "customer" }]),
+        );
+        return;
+      }
+      if (path === "/cases/3PA-2026-011/evidence") {
+        const body: Buffer[] = [];
+        for await (const chunk of req) body.push(chunk);
+        assert.match(
+          req.headers["content-type"] ?? "",
+          /^multipart\/form-data; boundary=/,
+        );
+        assert.match(Buffer.concat(body).toString(), /filename="nachweis.pdf"/);
+        res.end(JSON.stringify({ case: { id: "3PA-2026-011", revision: 2 } }));
+        return;
+      }
+      assert.equal(path, "/cases");
       res.end(JSON.stringify([{ id: "3PA-2026-011", step: "erhebung" }]));
       return;
     }
@@ -182,6 +214,48 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
       });
       assert.equal(res.statusCode, 200, res.body);
       assert.equal(res.json()[0].id, "3PA-2026-011");
+      const workspace = await integrated.inject({
+        method: "POST",
+        url: "/api/assessment/workspace?tenant_id=tenant_test",
+        payload: { id: "3PA-2026-011" },
+        cookies: { session },
+      });
+      assert.equal(workspace.statusCode, 403);
+      const file = new FormData();
+      file.set(
+        "file",
+        new Blob(["%PDF-1.7"], { type: "application/pdf" }),
+        "nachweis.pdf",
+      );
+      const data = new Response(file);
+      const upload = await integrated.inject({
+        method: "POST",
+        url: "/api/assessment/cases/3PA-2026-011/evidence",
+        cookies: { session },
+        headers: { "content-type": data.headers.get("content-type")! },
+        payload: Buffer.from(await data.arrayBuffer()),
+      });
+      assert.equal(upload.statusCode, 200, upload.body);
+      const existingSession = (access_token: string) =>
+        "base64-" +
+        Buffer.from(
+          JSON.stringify({
+            access_token,
+            refresh_token: "test-refresh",
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+            expires_in: 3600,
+            token_type: "bearer",
+          }),
+        ).toString("base64url");
+      const resume = async (token: string) =>
+        integrated.inject({
+          method: "POST",
+          url: "/api/auth/resume",
+          payload: { tab: randomUUID() },
+          cookies: { "sb-127-auth-token": existingSession(token) },
+        });
+      assert.equal((await resume("test-access")).statusCode, 200);
+      assert.equal((await resume("invalid")).statusCode, 401);
       assert.equal(
         (
           await integrated.inject({
