@@ -1,10 +1,10 @@
-import { AuthClient } from "@supabase/supabase-js";
+import { AuthClient, type Session, type User } from "@supabase/supabase-js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import type { DB } from "./db.ts";
 import { beginSession, digest } from "./session.ts";
-import { usesExistingCases } from "./existing.ts";
+import { usesExistingCases, xportalCookieName } from "./existing.ts";
 import { passwordHash } from "./provision.ts";
 
 const start = z.object({
@@ -49,6 +49,97 @@ export function entryRoutes(app: FastifyInstance, db: DB, secure: boolean) {
     });
     return { client, getVerifier: () => verifier };
   }
+  async function portalIdentity(user: User, journey: "customer" | "pioneer") {
+    const email = user.email!.toLowerCase();
+    const existing = await db.rows<{ id: string }>(
+      "SELECT id FROM portal_users WHERE auth_subject=$1",
+      [user.id],
+    );
+    let id = existing[0]?.id;
+    if (!id) {
+      const rows = await db.rows<{ id: string }>(
+        `INSERT INTO portal_users(id,tenant,email,name,role,secret,auth_subject)
+        VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(email) DO UPDATE SET auth_subject=EXCLUDED.auth_subject
+        WHERE portal_users.auth_subject IS NULL OR portal_users.auth_subject=EXCLUDED.auth_subject RETURNING id`,
+        [
+          randomUUID(),
+          randomUUID(),
+          email,
+          typeof user.user_metadata?.full_name === "string"
+            ? user.user_metadata.full_name.trim().slice(0, 150) || email
+            : email,
+          journey,
+          await passwordHash(randomBytes(32).toString("hex")),
+          user.id,
+        ],
+      );
+      if (!rows.length) return undefined;
+      id = rows[0].id;
+    }
+
+    return id;
+  }
+
+  app.post(
+    "/api/auth/resume",
+    { config: { rateLimit: { max: 35, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      if (!usesExistingCases())
+        return reply.code(401).send({ error: "Bitte anmelden." });
+      const { tab } = z.object({ tab: z.uuid() }).parse(req.body);
+      const cookieName = xportalCookieName();
+      if (!cookieName)
+        return reply.code(401).send({ error: "Bitte anmelden." });
+      let value = req.cookies[cookieName];
+      if (!value) {
+        const parts: string[] = [];
+        for (let index = 0; index < 16; index++) {
+          const part = req.cookies[cookieName + "." + index];
+          if (!part) break;
+          parts.push(part);
+        }
+        value = parts.join("");
+      }
+      const fail = () =>
+        reply.code(401).send({ error: "Bitte mit XPORTAL anmelden." });
+      if (!value?.startsWith("base64-")) return fail();
+      let data: Pick<
+        Session,
+        | "access_token"
+        | "refresh_token"
+        | "expires_at"
+        | "expires_in"
+        | "token_type"
+      >;
+      try {
+        data = z
+          .object({
+            access_token: z.string().min(1),
+            refresh_token: z.string().min(1),
+            expires_at: z.number().int(),
+            expires_in: z.number().int(),
+            token_type: z.literal("bearer"),
+          })
+          .parse(
+            JSON.parse(
+              Buffer.from(value.slice(7), "base64url").toString("utf8"),
+            ),
+          );
+      } catch {
+        return fail();
+      }
+      if (data.expires_at! * 1000 <= Date.now() + 30000) return fail();
+      const { client } = provider();
+      const { data: checked, error } = await client.getUser(data.access_token);
+      const user = checked.user;
+      if (error || !user?.email_confirmed_at || !user.email) return fail();
+      const id = await portalIdentity(user, "pioneer");
+      if (!id) return fail();
+      await beginSession(db, reply, id, tab, secure, { ...data, user });
+      return { ok: true };
+    },
+  );
+
   app.get("/api/auth/methods", async () => {
     return { existingCases: usesExistingCases() };
   });
@@ -143,34 +234,13 @@ export function entryRoutes(app: FastifyInstance, db: DB, secure: boolean) {
     const user = auth?.data.user;
     if (!user?.email_confirmed_at || !user.email || !user.id || auth?.error)
       return failed();
-    const email = user.email.toLowerCase();
-    if (f.provider === "email" && email !== f.email?.trim().toLowerCase())
+    if (
+      f.provider === "email" &&
+      user.email.toLowerCase() !== f.email?.trim().toLowerCase()
+    )
       return failed();
-    const existing = await db.rows<{ id: string }>(
-      "SELECT id FROM portal_users WHERE auth_subject=$1",
-      [user.id],
-    );
-    let id = existing[0]?.id;
-    if (!id) {
-      const rows = await db.rows<{ id: string }>(
-        `INSERT INTO portal_users(id,tenant,email,name,role,secret,auth_subject)
-        VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(email) DO UPDATE SET auth_subject=EXCLUDED.auth_subject
-        WHERE portal_users.auth_subject IS NULL OR portal_users.auth_subject=EXCLUDED.auth_subject RETURNING id`,
-        [
-          randomUUID(),
-          randomUUID(),
-          email,
-          typeof user.user_metadata?.full_name === "string"
-            ? user.user_metadata.full_name.trim().slice(0, 150) || email
-            : email,
-          f.caseId ? "customer" : f.journey,
-          await passwordHash(randomBytes(32).toString("hex")),
-          user.id,
-        ],
-      );
-      if (!rows.length) return failed();
-      id = rows[0].id;
-    }
+    const id = await portalIdentity(user, f.caseId ? "customer" : f.journey);
+    if (!id) return failed();
     const caseSession = usesExistingCases() ? auth?.data.session : undefined;
     if (usesExistingCases() && !caseSession) return failed();
     await beginSession(db, reply, id, f.tab, secure, caseSession || undefined);

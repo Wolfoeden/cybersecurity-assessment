@@ -1,0 +1,86 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name dev.x-portal.eu;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / { return 308 https://dev.x-portal.eu$request_uri; }
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name dev.x-portal.eu;
+    ssl_certificate /etc/letsencrypt/live/dev.x-portal.eu/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/dev.x-portal.eu/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Robots-Tag "noindex, nofollow" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'" always;
+    location = /nis2/ {
+        if ($arg_arbeitsplatz != 1) { return 302 /; }
+        rewrite ^ /nis2 last;
+    }
+    location ~ ^/(?:nis2|projekte|auth/sign-out|api/projekte(?:/datei|/antwort)?|api/nis2/agent)$ {
+        client_max_body_size 12m;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Authorization "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_buffer_size 32k;
+        proxy_buffers 4 32k;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        add_header Referrer-Policy no-referrer always;
+        add_header Cache-Control "private, no-store" always;
+    }
+    location ^~ /_next/static/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+    }
+    location = /_nis2/agent.html {
+        internal;
+        alias /srv/nis2asm/current/web/nis2/index.html;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+        add_header Cache-Control "private, no-store" always;
+        add_header Referrer-Policy no-referrer always;
+    }
+    # The assessment and the project area already have distinct callback parameters.
+    # Keep both codes out of access logs.
+    location = /auth/callback {
+        access_log off;
+        error_page 418 = @xportal_project_callback;
+        if ($arg_workspace ~ ^(pioniere|unternehmen)$) { return 418; }
+        proxy_pass http://127.0.0.1:4317;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location @xportal_project_callback {
+        access_log off;
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffer_size 32k;
+        proxy_buffers 4 32k;
+        add_header Cache-Control "private, no-store" always;
+    }
+    location ^~ /api/assessment/ {
+        client_max_body_size 11m;
+        proxy_read_timeout 75s;
+        proxy_pass http://127.0.0.1:4317;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:4317;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+}

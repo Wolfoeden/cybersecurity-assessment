@@ -16,13 +16,23 @@ import {
   type CaseView,
 } from "../shared/model";
 import { api, message } from "./api";
+export interface QuestionnairePersistence {
+  save: (c: CaseView, question: string, value: Answer) => Promise<CaseView>;
+  submit: (c: CaseView) => Promise<CaseView>;
+  attach?: (c: CaseView, question: string, file: File) => Promise<CaseView>;
+  choices?: readonly string[];
+}
 type Page = "welcome" | "question" | "summary" | "pause";
 export function Questionnaire({
   c,
   update,
+  persistence,
+  onExit,
 }: {
   c: CaseView;
   update: (v: CaseView) => void;
+  persistence?: QuestionnairePersistence;
+  onExit?: () => void;
 }) {
   const questions = c.profile.questions;
   const firstOpen = questions.findIndex((q) => !c.answers[q.id]?.choice);
@@ -41,7 +51,12 @@ export function Questionnaire({
     sequence = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    if (!status || status === "Gespeichert") return;
+    if (
+      !status ||
+      status === "Gespeichert" ||
+      status === "Nachweis gespeichert"
+    )
+      return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
@@ -59,11 +74,13 @@ export function Questionnaire({
         JSON.stringify(before.answers[key] || emptyAnswer()) !==
         JSON.stringify(value)
       ) {
-        const after = await api<CaseView>(
-          "/api/cases/" + c.id + "/answer",
-          "PUT",
-          { revision: before.revision, key, answer: value },
-        );
+        const after = persistence
+          ? await persistence.save(before, key, value)
+          : await api<CaseView>("/api/cases/" + c.id + "/answer", "PUT", {
+              revision: before.revision,
+              key,
+              answer: value,
+            });
         model.current = after;
         update(after);
       }
@@ -109,6 +126,17 @@ export function Questionnaire({
   }
   async function attach(file?: File) {
     if (!file) return;
+    if (persistence?.attach) {
+      await act(async () => {
+        const next = await persistence.attach!(model.current, q.id, file);
+        model.current = next;
+        current.current = next.answers[q.id] || emptyAnswer();
+        setDraft(current.current);
+        update(next);
+        setStatus("Nachweis gespeichert");
+      });
+      return;
+    }
     if (file.size > 8000 || !file.name.toLowerCase().endsWith(".txt")) {
       setError("Bitte eine TXT-Datei bis 8 KB wählen.");
       return;
@@ -124,6 +152,15 @@ export function Questionnaire({
   const resume = () => move(firstOpen < 0 ? questions.length - 1 : firstOpen);
   return (
     <>
+      {onExit && (
+        <button
+          className="btn q"
+          disabled={busy}
+          onClick={() => void act(onExit)}
+        >
+          <ArrowLeft size={16} /> Zum Auftrag
+        </button>
+      )}
       <div className="progressline">
         <span>Fragebogen · {c.profile.scope}</span>
         <span>
@@ -159,12 +196,12 @@ export function Questionnaire({
               <p>
                 {page === "pause"
                   ? "Ihre Angaben sind im Fall gespeichert. Sie können das Fenster schließen und sich später erneut anmelden."
-                  : "Beantworten Sie die zwei Fragen Ihres Prüfauftrags. Zu jeder Antwort können Sie einen Nachweis anfügen."}
+                  : "Beantworten Sie die Fragen Ihres Prüfauftrags. Zu jeder Antwort können Sie einen Nachweis anfügen."}
               </p>
               <div className="pillrow">
-                {questions.map((v) => (
-                  <span className="chip mute" key={v.id}>
-                    {v.topic}
+                {[...new Set(questions.map((q) => q.topic))].map((topic) => (
+                  <span className="chip mute" key={topic}>
+                    {topic}
                   </span>
                 ))}
               </div>
@@ -201,9 +238,15 @@ export function Questionnaire({
                   onClick={() =>
                     act(async () =>
                       update(
-                        await api("/api/cases/" + c.id + "/submit", "POST", {
-                          revision: model.current.revision,
-                        }),
+                        persistence
+                          ? await persistence.submit(model.current)
+                          : await api(
+                              "/api/cases/" + c.id + "/submit",
+                              "POST",
+                              {
+                                revision: model.current.revision,
+                              },
+                            ),
                       ),
                     )
                   }
@@ -219,19 +262,21 @@ export function Questionnaire({
                   Frage {index + 1} von {questions.length}
                 </span>
                 <span className="chip mute">{q.topic}</span>
-                <button
-                  aria-pressed={draft.marked}
-                  className="btn q small"
-                  onClick={() => edit({ ...draft, marked: !draft.marked })}
-                >
-                  <Bookmark fill={draft.marked ? "currentColor" : "none"} />
-                  {draft.marked ? "Gemerkt" : "Merken"}
-                </button>
+                {!persistence && (
+                  <button
+                    aria-pressed={draft.marked}
+                    className="btn q small"
+                    onClick={() => edit({ ...draft, marked: !draft.marked })}
+                  >
+                    <Bookmark fill={draft.marked ? "currentColor" : "none"} />
+                    {draft.marked ? "Gemerkt" : "Merken"}
+                  </button>
+                )}
               </div>
               <h1 className="question">{q.title}</h1>
               <fieldset disabled={busy}>
                 <legend className="sr">Antwort wählen</legend>
-                {options.map((s, i) => (
+                {(persistence?.choices ?? options).map((s, i) => (
                   <button
                     type="button"
                     aria-pressed={s === draft.choice}
@@ -247,7 +292,7 @@ export function Questionnaire({
                 <label className="field">
                   Erläuterung{" "}
                   <textarea
-                    maxLength={2000}
+                    maxLength={persistence ? 1600 : 2000}
                     value={draft.note}
                     onChange={(e) => edit({ ...draft, note: e.target.value })}
                   />
@@ -291,29 +336,42 @@ export function Questionnaire({
                   {draft.evidence ? "Angefügt" : "Optional"}
                 </span>
               </div>
-              <div className="example">
-                <span className="lbl">
-                  Beispiel · so sieht ein guter Nachweis aus
-                </span>
-                <FileText size={38} />
-                <strong>{q.example}</strong>
-              </div>
-              <h3>Darauf achten wir</h3>
-              <ol>
-                {q.points.map((p) => (
-                  <li key={p}>{p}</li>
-                ))}
-              </ol>
+              {q.example && (
+                <div className="example">
+                  <span className="lbl">
+                    Beispiel · so sieht ein guter Nachweis aus
+                  </span>
+                  <FileText size={38} />
+                  <strong>{q.example}</strong>
+                </div>
+              )}
+              {q.source && <p className="lbl">{q.source}</p>}
+              {q.points.length > 0 && (
+                <>
+                  <h3>Darauf achten wir</h3>
+                  <ol>
+                    {q.points.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ol>
+                </>
+              )}
               <label className={"drop " + (draft.evidence ? "on" : "")}>
                 <Paperclip />
                 <span>
                   {draft.evidence?.name || "Nachweis anfügen"}
-                  <small>TXT · bis 8 KB</small>
+                  <small>
+                    {persistence?.attach
+                      ? "PDF, DOCX oder TXT · bis 10 MB"
+                      : "TXT · bis 8 KB"}
+                  </small>
                 </span>
                 <input
                   aria-label="Nachweis anfügen"
                   type="file"
-                  accept=".txt,text/plain"
+                  accept={
+                    persistence?.attach ? ".pdf,.docx,.txt" : ".txt,text/plain"
+                  }
                   disabled={busy}
                   onChange={(e) => {
                     void attach(e.target.files?.[0]);
@@ -321,7 +379,7 @@ export function Questionnaire({
                   }}
                 />
               </label>
-              {draft.evidence && (
+              {!persistence && draft.evidence && (
                 <button
                   className="btn q"
                   disabled={busy}
@@ -348,10 +406,10 @@ export function Questionnaire({
               <p>{c.profile.scope}</p>
               <div className="sec">
                 <h3>Ihre Themen</h3>
-                {questions.map((v) => (
-                  <div className="topic" key={v.id}>
+                {[...new Set(questions.map((q) => q.topic))].map((topic) => (
+                  <div className="topic" key={topic}>
                     <CheckCircle2 />
-                    {v.topic}
+                    {topic}
                   </div>
                 ))}
               </div>

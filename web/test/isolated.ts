@@ -18,6 +18,7 @@ try {
   process.env.PORTAL_TEST_ACCOUNT = file;
   process.env.PORTAL_TEST_OUTPUT = dir;
   await import("./browser.ts");
+  await import("./customer-browser.ts");
 } finally {
   await app.close();
   await db.close();

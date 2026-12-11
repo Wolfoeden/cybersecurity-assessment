@@ -13,7 +13,7 @@ import {
 import { Questionnaire } from "./Questionnaire";
 import { Report } from "./Report";
 import { ReviewPanel } from "./Review";
-import { api, message, setActor, newTab } from "./api";
+import { api, message, setActor, newTab, tabId } from "./api";
 import type { Identity, CaseView } from "../shared/model";
 import "../../docs/design/tokens.css";
 import "../../docs/design/components.css";
@@ -58,7 +58,15 @@ function App() {
       return;
     }
     config
-      .then(() => init())
+      .then(async () => {
+        try {
+          await init();
+        } catch (e) {
+          if ((e as { status?: number }).status !== 401) throw e;
+          await api("/api/auth/resume", "POST", { tab: tabId() });
+          await init();
+        }
+      })
       .catch((e) => {
         if (e.status !== 401) fail(message(e));
       })

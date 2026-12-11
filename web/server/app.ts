@@ -1,4 +1,8 @@
-import { existingCaseRoutes, usesExistingCases } from "./existing.ts";
+import {
+  existingCaseRoutes,
+  usesExistingCases,
+  xportalCookieName,
+} from "./existing.ts";
 import { entryRoutes } from "./entry.ts";
 import {
   beginSession,
@@ -91,7 +95,8 @@ export async function appFor(db: DB, secure = false) {
       `SELECT u.id,u.tenant,u.role,u.name,(s.case_session IS NOT NULL) AS "existingCases" FROM portal_sessions s JOIN portal_users u ON u.id=s.user_id WHERE s.token=$1 AND s.expires>now()`,
       [sha(selectedSession(req))],
     );
-    if (!user || (usesExistingCases() && !user.existingCases)) stop(401, "Bitte erneut anmelden.");
+    if (!user || (usesExistingCases() && !user.existingCases))
+      stop(401, "Bitte erneut anmelden.");
     if (
       req.headers["x-portal-actor"] &&
       req.headers["x-portal-actor"] !== user.id
@@ -155,8 +160,15 @@ export async function appFor(db: DB, secure = false) {
     ]);
     const name = tabCookie(req.headers["x-portal-tab"]);
     if (name) reply.clearCookie(name, { path: "/" });
-    if (selectedSession(req) === req.cookies.session)
+    if (selectedSession(req) === req.cookies.session) {
       reply.clearCookie("session", { path: "/" });
+      const cookie = xportalCookieName();
+      if (cookie)
+        for (const name of Object.keys(req.cookies)) {
+          if (name === cookie || name.startsWith(cookie + "."))
+            reply.clearCookie(name, { path: "/" });
+        }
+    }
     return { ok: true };
   });
   app.get("/api/me", async (req, reply) => {
