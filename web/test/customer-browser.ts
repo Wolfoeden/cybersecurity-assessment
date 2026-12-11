@@ -70,7 +70,7 @@ try {
     await route.fulfill({ json: record() });
   });
   await page.goto(origin + "/?fall=" + id);
-  await page.getByRole("button", { name: "Fragen beantworten" }).click();
+  await page.getByRole("button", { name: "Los geht’s" }).waitFor();
   assert.equal(
     await page.getByRole("button", { name: "Prüfarbeitsplatz öffnen" }).count(),
     0,
@@ -85,7 +85,6 @@ try {
     .waitFor();
   assert.equal(answers["K-01-Q1"].note, "Für die Administratoren aktiv.");
   await page.reload();
-  await page.getByRole("button", { name: "Fragebogen fortsetzen" }).click();
   await page.getByRole("button", { name: "Fortsetzen", exact: true }).click();
   await page
     .getByRole("heading", { name: "Sind Ausnahmen dokumentiert?" })
