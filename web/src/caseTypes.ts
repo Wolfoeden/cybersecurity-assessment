@@ -73,6 +73,8 @@ export type CaseRecord = {
   exclusions?: string;
   revision: number;
   scope_review_status?: string;
+  scope_sent_message?: string | null;
+  questionnaire_publication?: { scope_version: number } | null;
   scope_version?: number;
   scope_client_confirmed?: boolean;
   stopped?: { reason?: string } | null;
@@ -113,15 +115,21 @@ export type CaseResult = {
   case: CaseRecord;
   viewer: { id: string; case_role: string };
 };
-export type Escrow = {
+// Honorar: einfache Überweisung beim Download des Berichts.
+export type Fee = {
   enabled: boolean;
   ada: number;
-  deliverDays: number;
-  acceptDays: number;
-  assessor: string;
-  arbitrator: string;
-  state: "open" | "pending" | "funded";
+  address: string;
+  state: "open" | "pending" | "paid";
   hash: string | null;
-  deliverBy: number | null;
-  acceptBy: number | null;
+};
+// Bericht als PDF mit Fingerprint, den der Prüfer bei der Freigabe verankert.
+export type Anchor = {
+  report: {
+    id: string;
+    fingerprint: string;
+    signer: string | null;
+    hash: string | null;
+    state: "open" | "pending" | "anchored";
+  } | null;
 };

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, UserRound } from "lucide-react";
 import { api, message } from "./api";
 import type { CaseResult, Membership, Summary } from "./caseTypes";
+import { AssessorCase } from "./AssessorCase";
 import {
   CustomerCase,
   CustomerCases,
@@ -169,6 +170,21 @@ export function ExistingCases() {
         />
       </>
     );
+  if (selected && result && result.viewer.case_role === "senior")
+    return (
+      <>
+        <button className="btn q" onClick={() => go("")}>
+          <ArrowLeft size={16} /> Alle Fälle
+        </button>
+        <AssessorCase
+          key={result.case.id}
+          result={result}
+          endpoint={endpoint}
+          setResult={open}
+          workspace={() => void workspace()}
+        />
+      </>
+    );
   if (customer && (selected || !rows || (!listed && rows.length === 1)))
     return error ? (
       <>
@@ -314,7 +330,7 @@ export function ExistingCases() {
                   })
                 }
               >
-                Fall übernehmen
+                Anfrage öffnen <ArrowRight size={16} />
               </button>
             </div>
           ))}

@@ -4,19 +4,28 @@ import {
   Check,
   CircleSlash,
   Clock,
+  Download,
   FileText,
   MessageSquare,
   Paperclip,
-  Printer,
   UserRound,
   Wallet,
 } from "lucide-react";
 import { Questionnaire } from "./Questionnaire";
+import {
+  download,
+  explorer,
+  short,
+  signAndSend,
+  wallets,
+  WalletPick,
+} from "./Wallet";
 import type { CaseView } from "../shared/model";
-import { api, message } from "./api";
+import { api, message, portalHeaders } from "./api";
 import type {
-  Escrow,
+  Anchor,
   CaseRecord,
+  Fee,
   CaseResult,
   Participant,
   Summary,
@@ -43,7 +52,6 @@ type Step =
   | "stopped"
   | "participants"
   | "scope"
-  | "fee"
   | "questions"
   | "work"
   | "facts"
@@ -72,19 +80,11 @@ function openWork(c: CaseRecord) {
       ["Offen", "In Bearbeitung", "Nacharbeit"].includes(w.status),
   );
 }
-function stepOf(c: CaseRecord, escrow: Escrow | null): Step {
+function stepOf(c: CaseRecord): Step {
   const s = c.process?.step;
   if (s === "gestoppt") return "stopped";
   if (s === "beteiligte") return "participants";
   if (c.scope_review_status === "zur_kundenpruefung") return "scope";
-  // The fee is in escrow before the first question.
-  if (
-    escrow?.enabled &&
-    escrow.state !== "funded" &&
-    s === "erhebung" &&
-    (c.scope_client_confirmed || (c.tasks ?? []).length > 0)
-  )
-    return "fee";
   if ((c.tasks ?? []).some(editableTask)) return "questions";
   if (openWork(c).length) return "work";
   if (s === "faktenpruefung" && c.draft) return "facts";
@@ -93,7 +93,7 @@ function stepOf(c: CaseRecord, escrow: Escrow | null): Step {
   return "waiting";
 }
 function phaseOf(c: CaseRecord, step: Step) {
-  if (step === "fee" || step === "scope") return 1;
+  if (step === "scope") return 1;
   switch (c.process?.step) {
     case "auftrag_eingegangen":
     case "beteiligte":
@@ -108,7 +108,7 @@ function phaseOf(c: CaseRecord, step: Step) {
       return 3;
   }
 }
-function banner(step: Step, c: CaseRecord, escrow: Escrow | null) {
+function banner(step: Step, c: CaseRecord) {
   const [who = "", what = ""] = (c.process?.waiting_for || "").split(" · ");
   const yours = (text: string) => ({
     mine: true,
@@ -117,19 +117,7 @@ function banner(step: Step, c: CaseRecord, escrow: Escrow | null) {
   });
   if (step === "participants")
     return yours("Ansprechperson für die Prüfung benennen");
-  if (step === "scope")
-    return yours(
-      escrow?.enabled && escrow.state === "open"
-        ? "Umfang prüfen, bestätigen und das Honorar per Wallet hinterlegen"
-        : "Prüfumfang lesen und bestätigen",
-    );
-  if (step === "fee" && escrow?.state === "pending")
-    return {
-      mine: false,
-      label: "Transaktion ausstehend",
-      text: "Ihre Einzahlung wird auf Cardano bestätigt",
-    };
-  if (step === "fee") return yours("Honorar per Wallet hinterlegen");
+  if (step === "scope") return yours("Angebot mit Prüfumfang annehmen");
   if (step === "work") {
     const n = openWork(c).length;
     return yours(
@@ -141,7 +129,7 @@ function banner(step: Step, c: CaseRecord, escrow: Escrow | null) {
   if (step === "facts")
     return yours("Feststellungen auf sachliche Richtigkeit prüfen");
   if (step === "report" && c.process?.step === "bericht_uebermittelt")
-    return yours("Bericht lesen und zur Kenntnis nehmen");
+    return yours("Bericht lesen und als PDF herunterladen");
   if (step === "report")
     return {
       mine: false,
@@ -181,17 +169,12 @@ export function CustomerCase({
   const [busy, lock] = useState(false),
     [error, fail] = useState(""),
     [notice, inform] = useState(""),
-    [asking, ask] = useState(false),
-    [escrow, setEscrow] = useState<Escrow | null>(null),
-    [escrowLoaded, escrowDone] = useState(false),
-    [wallet, pickWallet] = useState("");
+    [asking, ask] = useState(false);
   const c = result.case;
   const acked = Boolean(c.pilot_ack?.[result.viewer.id]);
-  const step = stepOf(c, escrow);
+  const step = stepOf(c);
   const phase = phaseOf(c, step);
-  const escrowPath = endpoint("/escrow/" + c.id);
-  const escrowAction = (action: string) =>
-    endpoint("/escrow/" + c.id + "/" + action);
+  const [fee, setFee] = useFee(endpoint, c.id);
   const send: Send = async (suffix, body = {}) => {
     const cur = latest.current.case;
     const next = await api<CaseResult>(
@@ -220,64 +203,6 @@ export function CustomerCase({
     if (!latest.current.case.pilot_ack?.[result.viewer.id])
       await send("/pilot/ack");
   };
-  useEffect(() => {
-    let active = true;
-    api<Escrow>(escrowPath)
-      .then((v) => active && setEscrow(v))
-      .catch(() => active && setEscrow(null))
-      .finally(() => active && escrowDone(true));
-    return () => {
-      active = false;
-    };
-  }, [c.id]);
-  // A sent deposit is checked on Preprod until it is confirmed.
-  useEffect(() => {
-    if (escrow?.state !== "pending") return;
-    let active = true;
-    const id = setInterval(() => {
-      api<Escrow>(escrowPath)
-        .then((v) => active && setEscrow(v))
-        .catch(() => {});
-    }, 7000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, [escrow?.state, c.id]);
-  async function fund() {
-    const entry = wallets().find(([k]) => k === (wallet || wallets()[0]?.[0]));
-    if (!entry)
-      throw Error("Bitte eine Cardano-Wallet für Preprod im Browser öffnen.");
-    const w = await entry[1].enable();
-    if ((await w.getNetworkId()) !== 0)
-      throw Error("Bitte in der Wallet Cardano Preprod wählen.");
-    const p = await api<{
-      hash: string;
-      unsigned: string;
-      signed: string | null;
-    }>(escrowAction("plan"), "POST", { address: await w.getChangeAddress() });
-    let signed = p.signed;
-    if (!signed) {
-      const witness = await w.signTx(p.unsigned, true);
-      signed = (
-        await api<{ signed: string }>(escrowAction("witness"), "POST", {
-          hash: p.hash,
-          witness,
-        })
-      ).signed;
-    }
-    try {
-      if ((await w.submitTx(signed)) !== p.hash)
-        throw Error("Die Wallet meldet eine andere Transaktion.");
-    } catch (e) {
-      // Already submitted earlier: the status check below settles it.
-      const v = await api<Escrow>(escrowPath);
-      setEscrow(v);
-      if (v.state === "open") throw e;
-      return;
-    }
-    setEscrow(await api<Escrow>(escrowPath));
-  }
   // While the team works, the page refreshes itself. No reload button.
   useEffect(() => {
     if (!["waiting", "report", "stopped", "input"].includes(step)) return;
@@ -298,7 +223,6 @@ export function CustomerCase({
     };
   }, [step, c.id]);
 
-  if (!escrowLoaded) return <p className="lbl">Wird geladen …</p>;
   if (step === "questions")
     return (
       <CustomerQuestionnaire
@@ -310,7 +234,7 @@ export function CustomerCase({
         done={() => inform("Antworten eingereicht.")}
       />
     );
-  const next = banner(step, c, escrow);
+  const next = banner(step, c);
   const senior = personName(c.process?.team?.senior);
   const status = (
     <>
@@ -333,9 +257,6 @@ export function CustomerCase({
           <div className="pillrow">
             {c.product && <span className="chip mute">{c.product}</span>}
             {senior && <span className="chip mute">Prüfer {senior}</span>}
-            {escrow?.state === "funded" && (
-              <span className="chip ok">Honorar hinterlegt</span>
-            )}
           </div>
         </div>
         {step === "scope" && !asking ? (
@@ -368,7 +289,16 @@ export function CustomerCase({
         </div>
       </div>
       {step === "report" ? (
-        <ReportStep c={c} busy={busy} act={act} send={send} status={status} />
+        <ReportStep
+          c={c}
+          busy={busy}
+          act={act}
+          send={send}
+          status={status}
+          endpoint={endpoint}
+          fee={fee}
+          setFee={setFee}
+        />
       ) : (
         <div className="columns">
           {step === "participants" ? (
@@ -390,8 +320,6 @@ export function CustomerCase({
             ) : (
               <ScopeView c={c} />
             )
-          ) : step === "fee" ? (
-            <ScopeView c={c} confirmed />
           ) : step === "work" ? (
             <WorkStep
               key={openWork(c)[0].id}
@@ -421,28 +349,13 @@ export function CustomerCase({
                 acked={acked}
                 busy={busy}
                 senior={senior}
-                escrow={escrow}
-                wallet={<WalletPick value={wallet} pick={pickWallet} />}
+                fee={fee}
                 confirm={() =>
-                  act(
-                    async () => {
-                      await ack();
-                      await send("/scope/confirm-customer");
-                      if (escrow?.enabled && escrow.state === "open")
-                        await fund();
-                    },
-                    escrow?.enabled
-                      ? "Prüfumfang bestätigt, Einzahlung gesendet."
-                      : "Prüfumfang bestätigt.",
-                  )
+                  act(async () => {
+                    await ack();
+                    await send("/scope/confirm-customer");
+                  }, "Angebot angenommen.")
                 }
-              />
-            ) : step === "fee" && escrow ? (
-              <FeePanel
-                escrow={escrow}
-                busy={busy}
-                wallet={<WalletPick value={wallet} pick={pickWallet} />}
-                pay={() => act(fund, "Einzahlung gesendet.")}
               />
             ) : step === "facts" ? (
               <FactFeedback busy={busy} act={act} send={send} />
@@ -637,35 +550,37 @@ function ScopeConfirm({
   acked,
   busy,
   senior,
-  escrow,
-  wallet,
+  fee,
   confirm,
 }: {
   c: CaseRecord;
   acked: boolean;
   busy: boolean;
   senior: string;
-  escrow: Escrow | null;
-  wallet: React.ReactNode;
+  fee: Fee | null;
   confirm: () => void;
 }) {
   const [ok, setOk] = useState(false),
     [consent, setConsent] = useState(acked);
-  const pay = !!escrow?.enabled && escrow.state === "open";
   return (
     <>
-      {pay ? (
-        <FeeFacts escrow={escrow} />
-      ) : (
+      <div className="sech">
+        <h2>Angebot</h2>
+        <span className="lbl">von {senior || "Ihrem Prüfer"}</span>
+      </div>
+      {c.scope_sent_message && <p className="prose">{c.scope_sent_message}</p>}
+      {fee?.enabled && (
         <>
-          <h2>Bestätigen</h2>
+          <div className="amount">
+            <span className="num">{fee.ada.toLocaleString("de-DE")}</span>
+            <span className="muted">tADA</span>
+          </div>
           <p className="muted">
-            Danach gibt {senior || "Ihr Prüfer"} den Umfang frei und stellt
-            Ihnen die Fragen bereit.
+            Zu überweisen beim Download des Prüfberichts. Bis dahin zahlen Sie
+            nichts.
           </p>
         </>
       )}
-      {pay && wallet}
       <div className="checks">
         {!acked && <Consent checked={consent} set={setConsent} />}
         <label className="check">
@@ -675,11 +590,7 @@ function ScopeConfirm({
             onChange={(e) => setOk(e.target.checked)}
           />
           <span>
-            <strong>
-              {pay
-                ? "Umfang, Ausschlüsse und Fristen bestätigen"
-                : "Umfang und Ausschlüsse bestätigen"}
-            </strong>
+            <strong>Umfang und Ausschlüsse gelesen</strong>
             <small>
               {c.scope_version
                 ? "Fassung " + c.scope_version
@@ -690,177 +601,35 @@ function ScopeConfirm({
       </div>
       <button
         className="btn p big"
-        disabled={busy || !ok || !consent || (pay && !wallets().length)}
+        disabled={busy || !ok || !consent}
         onClick={confirm}
       >
-        {pay ? (
-          <>
-            <Wallet /> Bestätigen und Honorar hinterlegen
-          </>
-        ) : (
-          <>
-            Prüfumfang bestätigen <ArrowRight />
-          </>
-        )}
+        Angebot annehmen <ArrowRight />
       </button>
-      {pay && <PublicNote />}
+      <p className="lbl note">Danach beantworten Sie die Fragen.</p>
     </>
   );
 }
 
-interface WalletApi {
-  getNetworkId(): Promise<number>;
-  getChangeAddress(): Promise<string>;
-  signTx(tx: string, partial: boolean): Promise<string>;
-  submitTx(tx: string): Promise<string>;
-}
-type WalletEntry = { name?: string; enable(): Promise<WalletApi> };
-function wallets() {
-  return Object.entries(
-    (window as Window & { cardano?: Record<string, WalletEntry> }).cardano ||
-      {},
-  ).filter(([, w]) => typeof w?.enable === "function");
-}
-const short = (a: string) =>
-  a.length > 24 ? a.slice(0, 14) + "…" + a.slice(-6) : a;
-const day = (ms: number) => new Date(ms).toLocaleDateString("de-DE");
-
-function FeeFacts({ escrow }: { escrow: Escrow }) {
-  return (
-    <>
-      <div className="sech">
-        <h2>Honorar und Fristen</h2>
-        <span className="chip info">Cardano Preprod</span>
-      </div>
-      <div className="amount">
-        <span className="num">{escrow.ada.toLocaleString("de-DE")}</span>
-        <span className="muted">tADA</span>
-      </div>
-      <dl className="facts">
-        <dt>Lieferfrist</dt>
-        <dd>
-          {escrow.deliverBy
-            ? day(escrow.deliverBy)
-            : escrow.deliverDays + " Tage nach Einzahlung"}
-        </dd>
-        <dt>Annahmefrist</dt>
-        <dd>
-          {escrow.acceptBy
-            ? day(escrow.acceptBy)
-            : escrow.acceptDays + " Tage nach der Lieferfrist"}
-        </dd>
-        <dt>Empfänger</dt>
-        <dd>XPORTAL für Ihren Prüfer</dd>
-        <dt>Schiedsstelle</dt>
-        <dd className="mono">{short(escrow.arbitrator)}</dd>
-        <dt>Rückforderung</dt>
-        <dd>Ohne Bericht zurück an Sie</dd>
-      </dl>
-    </>
-  );
-}
-
-function PublicNote() {
-  return (
-    <p className="lbl note">
-      Öffentlich auf Cardano: Referenz, Betrag, Fristen und Wallet-Adressen.
-      Firmenname und Antworten bleiben privat.
-    </p>
-  );
-}
-
-function WalletPick({
-  value,
-  pick,
-}: {
-  value: string;
-  pick: (v: string) => void;
-}) {
-  const list = wallets();
-  if (!list.length)
-    return (
-      <p className="lbl note">
-        Keine Cardano-Wallet gefunden. Bitte eine Preprod-Wallet wie Lace oder
-        Eternl im Browser öffnen und die Seite neu laden.
-      </p>
-    );
-  if (list.length === 1)
-    return (
-      <div className="check static">
-        <Wallet size={18} />
-        <span>
-          <strong>Wallet {list[0][1].name || list[0][0]}</strong>
-          <small>Die Wallet zeigt Betrag und Gebühr vor dem Signieren.</small>
-        </span>
-      </div>
-    );
-  return (
-    <label>
-      Wallet
-      <select
-        value={value || list[0][0]}
-        onChange={(e) => pick(e.target.value)}
-      >
-        {list.map(([k, w]) => (
-          <option key={k} value={k}>
-            {w.name || k}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function FeePanel({
-  escrow,
-  busy,
-  wallet,
-  pay,
-}: {
-  escrow: Escrow;
-  busy: boolean;
-  wallet: React.ReactNode;
-  pay: () => void;
-}) {
-  if (escrow.state === "pending")
-    return (
-      <>
-        <FeeFacts escrow={escrow} />
-        <div className="check static">
-          <span className="spin" aria-hidden="true" />
-          <span>
-            <strong>Transaktion ausstehend</strong>
-            <small>
-              Die Bestätigung auf Preprod dauert meist unter einer Minute.
-            </small>
-          </span>
-        </div>
-        {escrow.hash && (
-          <a
-            className="lbl mono"
-            href={"https://preprod.cexplorer.io/tx/" + escrow.hash}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {short(escrow.hash)} ansehen
-          </a>
-        )}
-      </>
-    );
-  return (
-    <>
-      <FeeFacts escrow={escrow} />
-      {wallet}
-      <button
-        className="btn p big"
-        disabled={busy || !wallets().length}
-        onClick={pay}
-      >
-        <Wallet /> Honorar hinterlegen und signieren
-      </button>
-      <PublicNote />
-    </>
-  );
+function useFee(endpoint: (path: string) => string, id: string) {
+  const [fee, setFee] = useState<Fee | null>(null);
+  useEffect(() => {
+    let active = true;
+    const read = () =>
+      api<Fee>(endpoint("/fee/" + id))
+        .then((v) => active && setFee(v))
+        .catch(() => {});
+    void read();
+    // A sent transfer is checked on Preprod until it is in a block.
+    const timer = setInterval(() => {
+      if (fee?.state === "pending") void read();
+    }, 7000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [id, fee?.state]);
+  return [fee, setFee] as const;
 }
 
 function ScopeQuestion({
@@ -1198,12 +967,18 @@ function ReportStep({
   act,
   send,
   status,
+  endpoint,
+  fee,
+  setFee,
 }: {
   c: CaseRecord;
   busy: boolean;
   act: Act;
   send: Send;
   status: React.ReactNode;
+  endpoint: (path: string) => string;
+  fee: Fee | null;
+  setFee: (v: Fee) => void;
 }) {
   const report = c.reports!.at(-1)!;
   const [read, setRead] = useState(false);
@@ -1272,9 +1047,14 @@ function ReportStep({
             ),
           )}
         </div>
-        <button className="btn" onClick={() => window.print()}>
-          <Printer /> Drucken oder als PDF speichern
-        </button>
+        <PdfDownload
+          id={c.id}
+          busy={busy}
+          act={act}
+          endpoint={endpoint}
+          fee={fee}
+          setFee={setFee}
+        />
         <div className="foot">
           {open ? (
             <div className="checks">
@@ -1314,6 +1094,123 @@ function ReportStep({
     </div>
   );
 }
+// The PDF: the customer pays the fee with a plain transfer, then downloads it.
+function PdfDownload({
+  id,
+  busy,
+  act,
+  endpoint,
+  fee,
+  setFee,
+}: {
+  id: string;
+  busy: boolean;
+  act: Act;
+  endpoint: (path: string) => string;
+  fee: Fee | null;
+  setFee: (v: Fee) => void;
+}) {
+  const [anchor, setAnchor] = useState<Anchor["report"] | undefined>();
+  const [wallet, pick] = useState("");
+  useEffect(() => {
+    let active = true;
+    api<Anchor>(endpoint("/release/" + id))
+      .then((v) => active && setAnchor(v.report))
+      .catch(() => active && setAnchor(null));
+    return () => {
+      active = false;
+    };
+  }, [id]);
+  if (anchor === undefined || !fee) return <p className="lbl">Wird geladen …</p>;
+  if (!anchor)
+    return (
+      <p className="lbl note">
+        Die PDF-Fassung stellt Ihr Prüfer mit der Freigabe bereit.
+      </p>
+    );
+  const due = fee.enabled && fee.state !== "paid";
+  return (
+    <div className="block">
+      <span className="lbl">Fingerprint der PDF</span>
+      <p className="mono">{short(anchor.fingerprint)}</p>
+      {anchor.hash && (
+        <a
+          className="lbl mono"
+          href={explorer(anchor.hash)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {anchor.state === "anchored"
+            ? "Auf Cardano verankert"
+            : "Verankerung läuft"}{" "}
+          · {short(anchor.hash)}
+        </a>
+      )}
+      {due && fee.state === "pending" ? (
+        <div className="check static">
+          <span className="spin" aria-hidden="true" />
+          <span>
+            <strong>Überweisung wird bestätigt</strong>
+            <small>Auf Preprod meist unter einer Minute.</small>
+          </span>
+        </div>
+      ) : due ? (
+        <>
+          <div className="amount">
+            <span className="num">{fee.ada.toLocaleString("de-DE")}</span>
+            <span className="muted">tADA Honorar</span>
+          </div>
+          <WalletPick value={wallet} pick={pick} />
+          <button
+            className="btn p big"
+            disabled={busy || !wallets().length}
+            onClick={() =>
+              void act(async () => {
+                await signAndSend(
+                  wallet,
+                  (address) =>
+                    api(endpoint("/fee/" + id + "/plan"), "POST", { address }),
+                  (hash, witness) =>
+                    api(endpoint("/fee/" + id + "/witness"), "POST", {
+                      hash,
+                      witness,
+                    }),
+                );
+                setFee(await api<Fee>(endpoint("/fee/" + id)));
+              }, "Überweisung gesendet.")
+            }
+          >
+            <Wallet /> Überweisen
+          </button>
+          <p className="lbl note">
+            An {short(fee.address)}. Danach können Sie die PDF herunterladen.
+          </p>
+        </>
+      ) : (
+        <button
+          className="btn p big"
+          disabled={busy}
+          onClick={() =>
+            void act(() => download(endpoint("/report/" + id), portalHeaders()))
+          }
+        >
+          <Download /> PDF herunterladen
+        </button>
+      )}
+      {fee.hash && (
+        <a
+          className="lbl mono"
+          href={explorer(fee.hash)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Überweisung · {short(fee.hash)}
+        </a>
+      )}
+    </div>
+  );
+}
+
 function rating(v: string) {
   const s = v.toLowerCase();
   return s === "erfüllt"

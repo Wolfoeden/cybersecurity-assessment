@@ -21,19 +21,21 @@ Der Senior erstellt unter „Kunden einladen“ einen Auftrag und gibt den angez
 
 Für den Betrieb mit bestehenden Fällen setzt der Dienst zusätzlich `PORTAL_CASE_BACKEND` auf die interne URL der XPORTAL-Fall-API und `PORTAL_CASE_SESSION_KEY` auf einen eigenen zufälligen 256-Bit-Schlüssel in Hex. Das neue Portal ruft die Fall-API im Kontext des bestätigten XPORTAL-Kontos auf. Fallnummern, Versionen, Rechte, Nachweise und Prüfspur bleiben in der ISMS-Datenbank. PostgreSQL im Portal hält die Anmeldung mit verschlüsselter Sitzung für den Fall-API-Aufruf. Das Prüfteam öffnet die bestehende Oberfläche über „Prüfarbeitsplatz öffnen“. Kunden bleiben bei ihren Aufgaben und den veröffentlichten Fragen im Portal. Die Nginx-Konfiguration unter `deploy/dev-portal.nginx` führt die Rückwege der Projektbörse zum XPORTAL-Backend. Das Portal kann die dort ausgestellte Sitzung auf derselben Domain nach Prüfung durch den Anmeldedienst übernehmen.
 
-## Honorar bei bestehenden Fällen (Preprod)
+## Ablauf bei bestehenden Fällen (Stand 11.12.2026)
 
-Bei bestehenden XPORTAL-Fällen hinterlegt der Kunde das Honorar nach der Bestätigung des Prüfumfangs und vor der ersten Frage. Der Server baut die Einzahlung, die Kunden-Wallet signiert sie über CIP-30, und der Server prüft die Bestätigung auf Preprod. Bis dahin nimmt der Server keine Antworten an.
+1. Der Kunde stellt eine Anfrage.
+2. Der Senior öffnet sie im Portal, legt den Prüfumfang fest und sendet das Angebot. Das Portal bestätigt dabei den Auftrag, speichert den Umfang und versendet ihn mit Kundenvorschau über die Fall-API. Mit dem Versand gibt der Senior die Standardfragen zum Umfang frei (`publish_questions`).
+3. Nimmt der Kunde das Angebot an, veröffentlicht die Fall-API die Fragen sofort. Dafür braucht die Fall-API den Stand aus dem XPORTAL-Branch `claude/practical-einstein-vf261e`. Ohne ihn erscheint beim Senior nach der Annahme der Knopf „Fragen freigeben“.
+4. Bewertung und Berichtsentwurf laufen im Prüfarbeitsplatz.
+5. Bei der Freigabe erzeugt das Portal die PDF und speichert sie. Der Senior signiert ihren SHA-256-Fingerprint mit seiner Wallet als CIP-20-Nachricht auf Preprod. Danach übermittelt das Portal den Bericht.
+6. Der Kunde überweist das Honorar mit einer einfachen Transaktion an das XPORTAL-Konto und lädt danach die PDF herunter. Es gibt keinen Escrow.
 
 | Variable | Bedeutung | Standard |
 |---|---|---|
-| `PORTAL_ESCROW_ASSESSOR` | Preprod-Adresse, die das Honorar für den Prüfer empfängt und die Lieferung signiert. Ohne sie bleibt die Einzahlung ausgeschaltet. | keiner |
-| `PORTAL_ESCROW_ARBITRATOR` | Preprod-Adresse der Schiedsstelle | die am 11.12.2026 benannte Adresse im Code |
-| `PORTAL_ESCROW_ADA` | Honorar in tADA | 1000 |
-| `PORTAL_ESCROW_DELIVERY_DAYS` | Lieferfrist ab Einzahlung | 30 |
-| `PORTAL_ESCROW_ACCEPT_DAYS` | Annahmefrist nach der Lieferfrist | 14 |
+| `PORTAL_FEE_ADDRESS` | Preprod-Adresse, die das Honorar empfängt | die am 11.12.2026 benannte Adresse im Code |
+| `PORTAL_FEE_ADA` | Honorar in tADA | 1000 |
 
-Der Validator verlangt drei verschiedene Schlüssel für Kunde, Prüfer und Schiedsstelle. Sind Prüfer- und Schiedsstellen-Adresse gleich, bleibt die Einzahlung ausgeschaltet, sonst wäre das Honorar dauerhaft gesperrt. Für Mainnet beide Adressen neu setzen.
+Für Mainnet `PORTAL_FEE_ADDRESS` neu setzen.
 
 ## Öffentlicher Nachweis auf Cardano Preprod
 
