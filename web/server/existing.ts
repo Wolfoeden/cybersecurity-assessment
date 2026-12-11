@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { DB } from "./db.ts";
-import { digest, selectedSession } from "./session.ts";
+import { sessionHash } from "./session.ts";
 import { assessorRoutes, type CaseApi } from "./assessor.ts";
 import { feeRoutes } from "./fee.ts";
 import { problem } from "./wallet.ts";
@@ -68,7 +68,7 @@ export function existingCaseRoutes(
   const cookiePrefix: string = configuredCookie;
 
   async function sessionCookies(req: FastifyRequest) {
-    const hash = digest(selectedSession(req));
+    const hash = await sessionHash(db, req, secure);
     const [row] = await db.rows<{ case_session: string }>(
       `SELECT s.case_session FROM portal_sessions s
        WHERE s.token=$1 AND s.expires>now() AND s.case_session IS NOT NULL

@@ -6,6 +6,13 @@ CREATE TABLE IF NOT EXISTS portal_sessions (
  token text PRIMARY KEY, user_id text NOT NULL REFERENCES portal_users(id), expires timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS portal_sessions_user ON portal_sessions(user_id);
+CREATE TABLE IF NOT EXISTS portal_tab_sessions (
+ browser_id text NOT NULL, tab_id text NOT NULL,
+ session_hash text REFERENCES portal_sessions(token) ON DELETE SET NULL,
+ expires timestamptz NOT NULL, PRIMARY KEY(browser_id,tab_id)
+);
+CREATE INDEX IF NOT EXISTS portal_tab_expiry ON portal_tab_sessions(expires);
+CREATE INDEX IF NOT EXISTS portal_tab_login ON portal_tab_sessions(session_hash);
 CREATE TABLE IF NOT EXISTS portal_cases (
  id uuid PRIMARY KEY, tenant text NOT NULL, customer text NOT NULL, senior text NOT NULL,
  name text NOT NULL, profile jsonb NOT NULL, answers jsonb NOT NULL DEFAULT '{}', reviews jsonb NOT NULL DEFAULT '{}',
@@ -31,6 +38,8 @@ DO $$ BEGIN
 END $$;
 CREATE TABLE IF NOT EXISTS portal_login_flows(token text PRIMARY KEY, flow jsonb NOT NULL, expires timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS portal_login_flow_expiry ON portal_login_flows(expires);
+ALTER TABLE portal_login_flows ADD COLUMN IF NOT EXISTS browser_hash text;
+CREATE INDEX IF NOT EXISTS portal_flow_browser ON portal_login_flows(browser_hash);
 CREATE TABLE IF NOT EXISTS portal_entry_details(user_id text PRIMARY KEY REFERENCES portal_users(id), details text NOT NULL);
 ALTER TABLE portal_cases ADD COLUMN IF NOT EXISTS scope_confirmed timestamptz;
 ALTER TABLE portal_sessions ADD COLUMN IF NOT EXISTS case_session text;

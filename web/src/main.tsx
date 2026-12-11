@@ -64,7 +64,7 @@ function App() {
         try {
           await init();
         } catch (e) {
-          if ((e as { status?: number }).status !== 401) throw e;
+          if ((e as { status?: number }).status !== 401 || sessionStorage.getItem("portal.bound")) throw e;
           await api("/api/auth/resume", "POST", { tab: tabId() });
           await init();
         }
@@ -130,6 +130,9 @@ function App() {
             );
           })}
         </div>
+            {user && <a href="/?wechsel=1" target="_blank" rel="noopener noreferrer">
+              Anderes Konto in neuem Tab öffnen
+            </a>}
             {user && user.existingCases && <>
               <a href="/projekte?bereich=profil">Mein Profil</a>
               <a href="/projekte">Projekte</a>
@@ -142,7 +145,8 @@ function App() {
               onClick={async () => {
                 try {
                   await api("/api/logout", "POST");
-                  location.assign("/?wechsel=1");
+                  newTab();
+                  location.replace("/?wechsel=1");
                 } catch (e) {
                   fail(message(e));
                 }
@@ -207,7 +211,7 @@ function App() {
             </button>
           </form>
         ) : user.existingCases ? (
-          <ExistingCases />
+          <ExistingCases account={user.id} />
         ) : !c ? (
           <section className="card sheet">
             <h1>Ihre Fälle</h1>

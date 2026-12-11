@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import type { DB } from "./db.ts";
-import { beginSession, digest } from "./session.ts";
+import { beginSession, digest, ensureDevice, loginGroup } from "./session.ts";
 import { usesExistingCases, xportalCookieName } from "./existing.ts";
 import { passwordHash } from "./provision.ts";
 
@@ -140,7 +140,8 @@ export function entryRoutes(app: FastifyInstance, db: DB, secure: boolean) {
     },
   );
 
-  app.get("/api/auth/methods", async () => {
+  app.get("/api/auth/methods", async (_req, reply) => {
+    ensureDevice(reply, secure);
     return { existingCases: usesExistingCases() };
   });
   app.post(
@@ -183,11 +184,14 @@ export function entryRoutes(app: FastifyInstance, db: DB, secure: boolean) {
           throw new Error("Anmeldung konnte nicht gestartet werden.");
         url = data.url;
       }
-      const token = randomBytes(32).toString("hex");
+      const token = loginGroup(req, secure);
+      const slot = input.provider === "email" ? input.email!.trim().toLowerCase() : "oauth";
       await db.rows("DELETE FROM portal_login_flows WHERE expires < now()");
       await db.rows(
-        "INSERT INTO portal_login_flows (token,flow,expires) VALUES($1,$2,now()+interval '20 minutes')",
-        [digest(token), JSON.stringify({ ...input, verifier: getVerifier() })],
+        `INSERT INTO portal_login_flows (token,flow,expires,browser_hash)
+         VALUES($1,$2,now()+interval '20 minutes',$3)
+         ON CONFLICT(token) DO UPDATE SET flow=EXCLUDED.flow,expires=EXCLUDED.expires`,
+        [digest(token + ":" + slot), JSON.stringify({ ...input, verifier: getVerifier() }), digest(token)],
       );
       reply.setCookie("portal_login", token, {
         secure,
@@ -203,14 +207,36 @@ export function entryRoutes(app: FastifyInstance, db: DB, secure: boolean) {
     reply
       .header("Cache-Control", "no-store")
       .header("Referrer-Policy", "no-referrer");
-    const [row] = await db.rows<{ flow: Flow }>(
-      "DELETE FROM portal_login_flows WHERE token=$1 AND expires>now() RETURNING flow",
-      [digest(req.cookies.portal_login || "")],
+    const q = req.query as Record<string, string>;
+    const group = req.cookies.portal_login;
+    const expired = () => reply.redirect("/?anmeldung=abgelaufen");
+    if (!group || !/^[0-9a-f]{64}$/.test(group)) return expired();
+    // Email links can arrive in the opposite order to the requests. Select the
+    // pending tab by verified email, never by the most recently opened tab.
+    const pending = await db.rows<{ token: string; flow: Flow }>(
+      `SELECT token,flow FROM portal_login_flows
+       WHERE (browser_hash=$1 OR (browser_hash IS NULL AND token=$1)) AND expires>now()`,
+      [digest(group)],
     );
-    reply.clearCookie("portal_login", { path: "/auth/callback" });
-    if (!row) return reply.redirect("/?anmeldung=abgelaufen");
-    const f = row.flow,
-      q = req.query as Record<string, string>;
+    const email = !q.code && !!q.token_hash && ["email", "signup", "magiclink"].includes(q.type);
+    const candidates = pending.filter(row => (row.flow.provider === "email") === email);
+    if (!candidates.length) return expired();
+    const { client } = provider(candidates[0].flow.verifier);
+    const auth = q.code
+      ? await client.exchangeCodeForSession(q.code)
+      : email ? await client.verifyOtp({
+          token_hash: q.token_hash, type: q.type as "email" | "signup" | "magiclink",
+        }) : null;
+    const user = auth?.data.user;
+    const match = email ? candidates.find(({flow}) =>
+      flow.email?.trim().toLowerCase() === user?.email?.toLowerCase()) : candidates[0];
+    if (!match) return reply.redirect("/?anmeldung=fehlgeschlagen");
+    const [row] = await db.rows<{ flow: Flow }>(
+      "DELETE FROM portal_login_flows WHERE token=$1 AND flow=$2::jsonb AND expires>now() RETURNING flow",
+      [match.token, JSON.stringify(match.flow)],
+    );
+    if (!row) return expired();
+    const f = row.flow;
     const back = f.caseId
       ? "/?fall=" + f.caseId
       : f.journey === "customer"
@@ -220,18 +246,6 @@ export function entryRoutes(app: FastifyInstance, db: DB, secure: boolean) {
       reply.redirect(
         back + (back.includes("?") ? "&" : "?") + "anmeldung=fehlgeschlagen",
       );
-    const { client } = provider(f.verifier);
-    const auth = q.code
-      ? await client.exchangeCodeForSession(q.code)
-      : f.provider === "email" &&
-          q.token_hash &&
-          ["email", "signup", "magiclink"].includes(q.type)
-        ? await client.verifyOtp({
-            token_hash: q.token_hash,
-            type: q.type as "email" | "signup" | "magiclink",
-          })
-        : null;
-    const user = auth?.data.user;
     if (!user?.email_confirmed_at || !user.email || !user.id || auth?.error)
       return failed();
     if (

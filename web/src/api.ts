@@ -7,11 +7,14 @@ export function tabId(): string {
   return tab;
 }
 export function newTab() {
+  actorId = "";
+  sessionStorage.removeItem("portal.bound");
   sessionStorage.setItem("portal.tab", crypto.randomUUID());
 }
 let actorId = "";
 export function setActor(id: string) {
   actorId = id;
+  sessionStorage.setItem("portal.bound", "1");
 }
 /** Headers that pick this tab's session, for requests outside api(). */
 export function portalHeaders(): Record<string, string> {
@@ -29,8 +32,8 @@ export async function api<T>(
   const r = await fetch(url, {
     method,
     headers: {
-      "X-Portal-Tab": tabId(),
-      ...(actorId ? { "X-Portal-Actor": actorId } : {}),
+      ...portalHeaders(),
+      ...(sessionStorage.getItem("portal.bound") ? { "X-Portal-Bound": "1" } : {}),
       ...(body && !multipart ? { "Content-Type": "application/json" } : {}),
     },
     body: multipart ? body : body ? JSON.stringify(body) : undefined,

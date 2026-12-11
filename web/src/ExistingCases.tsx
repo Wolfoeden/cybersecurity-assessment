@@ -31,7 +31,9 @@ function ReturnToList({ onClick, customer = false }: { onClick: () => void; cust
   return slot ? createPortal(button, slot) : button;
 }
 
-export function ExistingCases() {
+export function ExistingCases({ account }: { account: string }) {
+  // A preference is not a permission. Restore it only after verifying membership.
+  const key = "portal.view." + account;
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [tenant, setTenant] = useState(""),
     [role, setRole] = useState("");
@@ -64,7 +66,13 @@ export function ExistingCases() {
         if (!active) return;
         setMemberships(data);
         const tenants = [...new Set(data.map((m) => m.tenant_id))];
-        if (tenants.length === 1) setTenant(tenants[0]);
+        const previous = sessionStorage.getItem(key) || "";
+        const selected = tenants.includes(previous) ? previous : tenants.length === 1 ? tenants[0] : "";
+        const allowed = data.filter(m => m.tenant_id === selected);
+        const saved = sessionStorage.getItem(key + ".role") || "";
+        if (allowed.some(m => m.role === "admin") && allowed.some(m => m.role === saved && m.role !== "admin"))
+          setRole(saved);
+        setTenant(selected);
       })
       .catch((e) => {
         if (active) fail(message(e));
@@ -264,6 +272,8 @@ export function ExistingCases() {
               <select
                 value={tenant}
                 onChange={(e) => {
+                  sessionStorage.setItem(key, e.target.value);
+                  sessionStorage.removeItem(key + ".role");
                   setTenant(e.target.value);
                   setRole("");
                 }}
@@ -280,7 +290,11 @@ export function ExistingCases() {
           {admin && ownRoles.length > 1 && (
             <label>
               Rolle
-              <select value={role} onChange={(e) => setRole(e.target.value)}>
+              <select value={role} onChange={(e) => {
+                sessionStorage.setItem(key, tenant);
+                sessionStorage.setItem(key + ".role", e.target.value);
+                setRole(e.target.value);
+              }}>
                 <option value="">Administration</option>
                 {ownRoles
                   .filter((m) => m.role !== "admin")
