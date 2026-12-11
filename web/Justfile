@@ -1,0 +1,10 @@
+build:
+    npm ci --no-audit --no-fund
+    npm run build
+
+test:
+    npm ci --no-audit --no-fund
+    npm test
+
+clean:
+    rm -rf dist node_modules

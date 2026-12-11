@@ -1,0 +1,26 @@
+# Kundenportal lokal ausführen
+
+Node.js 22, npm und das aus main gebaute Assessment-Blueprint werden für den vollständigen Lauf benötigt. Im Repo baut `just build` den Validator, dessen TypeScript-Bindings und das Portal. Anschließend im Ordner `web`:
+
+```sh
+npm run seed
+npm start
+```
+
+Das Portal hört standardmäßig auf http://127.0.0.1:4317. Der Seed legt einen synthetischen Auftrag mit zwei fachlichen Fragen, einem Kunden und einem unabhängigen Senior an. Die zufälligen Zugangsdaten stehen in der ausgegebenen lokalen Datei.
+
+Für lokale Entwicklung verwendet der Server PGlite mit persistentem PostgreSQL-Datenverzeichnis unter `PORTAL_DATA` (Standard `web/data`). Nur einen Server je eingebettetem Verzeichnis betreiben. Bei `DATABASE_URL` verwendet dieselbe SQL-Schicht reguläres PostgreSQL. Im Produktionsmodus sind PostgreSQL und HTTPS für das Sitzungscookie erforderlich. Die privaten Beispielnachweise und unveränderlichen PDF-Bytes liegen mit ihrer Metadatenversion in PostgreSQL. Der HTTP-Dateiserver liefert ausschließlich den gebauten Client aus.
+
+Der Kunde kann pro Frage eine TXT-Datei bis 8 KB anfügen. Nach der Einreichung dokumentiert der zugeordnete Senior Feststellung und Empfehlung zu jeder Frage. Die Freigabe erzeugt genau eine PDF-Version. Die Downloadroute prüft die Sitzung und Fallzuordnung. Im Bericht berechnet Web Crypto den SHA-256 der gewählten Datei lokal und vergleicht ihn mit der freigegebenen Version.
+
+## Öffentlicher Nachweis auf Cardano Preprod
+
+Für einen walletgebundenen Testfall vor dem Seed die beiden vereinbarten Zahlungsschlüssel-Hashes in `PREPROD_CUSTOMER_KEY` und `PREPROD_ASSESSOR_KEY` setzen. Der Seed gibt eine zufällige Auftragsreferenz aus. Den bestehenden Assessment-Escrow mit dieser Referenz und 5 tADA finanzieren und die freigegebene PDF über den Prüfer registrieren. Die Wallet-Transaktionen für Finanzierung und Lieferung werden außerhalb des Webservers mit den Bindings in `off-chain` signiert. Der Prüfer registriert ihre IDs mit authentifiziertem `POST /api/cases/:id/chain` und JSON `{revision,stage,hash}` (Stufen `funding` und `delivery`). Der Backend-Abgleich prüft Skriptadresse, Auftragsreferenz, Geldbetrag, verkettete Ausgaben, erwartete Schlüssel, Transaktionsgültigkeit und Dokumenthash. Der öffentliche Beleg ist eine Assessment-Escrow-Lieferung auf Preprod.
+
+Nach positiver Dateiprüfung nimmt der Kunde die Lieferung ausdrücklich an und signiert die Auszahlung über seine CIP-30-Wallet. Die Anwendung zeigt den bestätigten Empfängerstatus und Explorerlink erst nach Abgleich mit der Chain. Eine erneute Übermittlung derselben signierten Transaktion ist idempotent.
+
+## Abnahme
+
+`npm test` prüft Rollen und Mandanten, konkurrierende Änderungen, Einreichung und einmalige Berichtsfreigabe. `npm run test:e2e` öffnet isolierte Chromium-Profile mit einer temporären Falldatenbank. Voraussetzung ist ein Playwright-Chromium (`npx playwright-core install chromium`) oder `BROWSER_PATH` mit einem installierten Chrome/Edge. Der E2E-Test beinhaltet Wiederaufnahme, Senior-Freigabe, echten Dateidownload, lokalen Hashvergleich und einen Negativtest. Mit `TEST_DATABASE_URL` laufen die Tests gegen eine separate PostgreSQL-Testdatenbank.
+
+Der synthetische öffentliche Abnahmelauf verwendete den PDF-Fingerprint `1d222739da51d6445edd19d8a6512aa33193c107a8e56b4f486b59b5f444c870`. [Einzahlung](https://preprod.cexplorer.io/tx/e8282889b7880363e50d6021332908f2f6877f33255b3154224f68a2c623469e) · [Lieferung](https://preprod.cexplorer.io/tx/0e857311c431b6899ad0c3331eaea1ab1c395e002f543ef3abbcff0bd77ea55a) · [Auszahlung](https://preprod.cexplorer.io/tx/de5a10dcdc49b4e051db4d81436724ccac240d58ab16b78f3024e7aeab2d5bb7)

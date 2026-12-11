@@ -1,0 +1,247 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ArrowRight,
+  LogOut,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Sun,
+} from "lucide-react";
+import { Questionnaire } from "./Questionnaire";
+import { Report } from "./Report";
+import { ReviewPanel } from "./Review";
+import { api, message } from "./api";
+import type { Identity, CaseView } from "../shared/model";
+import "../../docs/design/tokens.css";
+import "../../docs/design/components.css";
+import "../../docs/design/motion.css";
+import "./style.css";
+function App() {
+  const [user, identity] = useState<Identity | null>(null),
+    [c, set] = useState<CaseView | null>(null),
+    [cases, list] = useState<{ id: string; name: string }[]>([]);
+  const [ready, done] = useState(false),
+    [error, fail] = useState(""),
+    [theme, setTheme] = useState(
+      localStorage.getItem("portal-theme") || "system",
+    );
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("portal-theme", theme);
+  }, [theme]);
+  async function open(id: string) {
+    const next = await api<CaseView>("/api/cases/" + id);
+    set(next);
+    history.replaceState(null, "", "?fall=" + encodeURIComponent(id));
+  }
+  async function init() {
+    const u = await api<Identity>("/api/me");
+    identity(u);
+    const found = await api<{ id: string; name: string }[]>("/api/cases");
+    list(found);
+    const id = new URLSearchParams(location.search).get("fall");
+    if (id) await open(id);
+    else if (found.length === 1) await open(found[0].id);
+  }
+  useEffect(() => {
+    init()
+      .catch((e) => {
+        if (e.status !== 401) fail(message(e));
+      })
+      .finally(() => done(true));
+  }, []);
+  useEffect(() => {
+    if (!c || !user || (c.status === "draft" && user.role === "customer"))
+      return;
+    let active = true;
+    const id = setInterval(
+      () =>
+        api<CaseView>("/api/cases/" + c.id)
+          .then((v) => {
+            if (active)
+              set((prev) => (prev && v.revision > prev.revision ? v : prev));
+          })
+          .catch(() => {}),
+      6000,
+    );
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [c?.id, c?.status, user?.role]);
+  return (
+    <div className="app">
+      <header className="card bar">
+        <b className="wordmark">XPORTAL</b>
+        <span className="sep" />
+        <span className="barname">Ihr Sicherheits-Assessment</span>
+        <span className="spacer" />
+        <div className="themes" aria-label="Darstellung">
+          {[Monitor, Sun, Moon].map((Icon, i) => {
+            const t = ["system", "light", "dark"][i],
+              l = ["System", "Hell", "Dunkel"][i];
+            return (
+              <button
+                key={t}
+                title={l}
+                aria-label={l}
+                aria-pressed={theme === t}
+                onClick={() => setTheme(t)}
+              >
+                <Icon size={16} />
+              </button>
+            );
+          })}
+        </div>
+        {user && (
+          <>
+            <span className="chip mute role">{user.name}</span>
+            <button
+              className="ib"
+              title="Abmelden"
+              aria-label="Abmelden"
+              onClick={async () => {
+                try {
+                  await api("/api/logout", "POST");
+                  location.assign("/");
+                } catch (e) {
+                  fail(message(e));
+                }
+              }}
+            >
+              <LogOut size={18} />
+            </button>
+          </>
+        )}
+      </header>
+      <main>
+        {error && <p role="alert">{error}</p>}
+        {!ready ? (
+          <p>Fall wird geladen …</p>
+        ) : !user ? (
+          <form
+            className="card sheet login"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              fail("");
+              try {
+                await api("/api/login", "POST", {
+                  email: f.get("email"),
+                  password: f.get("password"),
+                });
+                await init();
+              } catch (e) {
+                fail(message(e));
+              }
+            }}
+          >
+            <span className="eyebrow">Kunden- und Prüferzugang</span>
+            <h1>Anmelden</h1>
+            <label>
+              E-Mail
+              <input
+                type="email"
+                name="email"
+                autoComplete="username"
+                required
+              />
+            </label>
+            <label>
+              Passwort
+              <input
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                required
+              />
+            </label>
+            <button className="btn p">
+              Anmelden <ArrowRight />
+            </button>
+          </form>
+        ) : !c ? (
+          <section className="card sheet">
+            <h1>Ihre Fälle</h1>
+            {cases.length ? (
+              cases.map((v) => (
+                <button
+                  className="btn"
+                  key={v.id}
+                  onClick={() => open(v.id).catch((e) => fail(message(e)))}
+                >
+                  {v.name}
+                  <ArrowRight />
+                </button>
+              ))
+            ) : (
+              <p>Ihnen ist noch kein Fall zugeordnet.</p>
+            )}
+          </section>
+        ) : (
+          <>
+            {cases.length > 1 && (
+              <button
+                className="btn q"
+                onClick={() => {
+                  set(null);
+                  history.replaceState(null, "", "/");
+                }}
+              >
+                Alle Fälle
+              </button>
+            )}
+            {c.status === "released" ? (
+              <Report c={c} customer={user.role === "customer"} update={set} />
+            ) : user.role === "customer" &&
+              c.status === "draft" &&
+              c.chain.customerKey &&
+              !c.chain.funding ? (
+              <section className="card sheet">
+                <h1>Einzahlung ausstehend</h1>
+                <p>
+                  Sobald die vereinbarten 5 tADA auf Preprod bestätigt sind,
+                  öffnet sich der Fragebogen.
+                </p>
+                <button
+                  className="btn"
+                  onClick={() => open(c.id).catch((e) => fail(message(e)))}
+                >
+                  Stand aktualisieren
+                </button>
+              </section>
+            ) : user.role === "customer" && c.status === "draft" ? (
+              <Questionnaire key={c.id} c={c} update={set} />
+            ) : user.role === "senior" && c.status === "submitted" ? (
+              <ReviewPanel c={c} update={set} />
+            ) : (
+              <section className="card sheet waiting">
+                <span className="eyebrow">{c.name}</span>
+                <h1>
+                  {c.status === "submitted"
+                    ? "Antworten eingereicht"
+                    : "Wartet auf den Kunden"}
+                </h1>
+                <p>
+                  {c.status === "submitted"
+                    ? c.senior +
+                      " prüft Ihre Angaben. Nach der Freigabe können Sie hier den Bericht herunterladen."
+                    : "Sobald der Kunde den Fragebogen einreicht, können Sie die Antworten bewerten."}
+                </p>
+                <button
+                  className="btn"
+                  onClick={() => open(c.id).catch((e) => fail(message(e)))}
+                >
+                  <RefreshCw />
+                  Stand aktualisieren
+                </button>
+              </section>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

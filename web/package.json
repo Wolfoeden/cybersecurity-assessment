@@ -1,0 +1,40 @@
+{
+  "name": "xportal-assessment-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "start": "tsx server/start.ts",
+    "seed": "tsx server/seed.ts",
+    "test": "tsx --test test/workflow.test.ts",
+    "test:e2e": "tsx test/isolated.ts",
+    "test:browser": "tsx test/browser.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.14",
+    "@emurgo/cardano-serialization-lib-nodejs": "^15.0.3",
+    "@fastify/cookie": "^11",
+    "@fastify/rate-limit": "^10",
+    "@fastify/static": "^8",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "fastify": "^5",
+    "lucide-react": "^0.468.0",
+    "pdfkit": "^0.17",
+    "pg": "^8",
+    "react": "^19",
+    "react-dom": "^19",
+    "tsx": "^4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/pdfkit": "^0.17",
+    "@types/pg": "^8",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "playwright-core": "^1.56",
+    "typescript": "^5.8",
+    "vite": "^7"
+  }
+}
