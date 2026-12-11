@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { DB } from "./db.ts";
 import { digest, selectedSession } from "./session.ts";
+import { escrowConfig, escrowFunded, escrowRoutes } from "./escrow.ts";
 
 const backend = () => process.env.PORTAL_CASE_BACKEND;
 export function xportalCookieName() {
@@ -196,6 +197,21 @@ export function existingCaseRoutes(
     };
   });
 
+  // Escrow: the case API decides who the customer of a case is.
+  escrowRoutes(app, db, async (req, id) => {
+    const cookies = await sessionCookies(req);
+    if (!cookies) return null;
+    const response = await send("/cases/" + id, req, cookies, "GET");
+    if (!response?.ok) return null;
+    const data = (await response.json().catch(() => null)) as {
+      viewer?: { case_role?: string };
+    } | null;
+    return data?.viewer?.case_role ?? null;
+  });
+  const answerWrite = new RegExp(
+    "^/cases/(" + caseId + ")/tasks/[A-Za-z0-9-]+/(?:draft|submit)$",
+  );
+
   app.route({
     method: ["GET", "POST"],
     url: "/api/assessment/*",
@@ -219,6 +235,15 @@ export function existingCaseRoutes(
         return reply
           .code(401)
           .send({ error: "Bitte erneut mit Ihrem XPORTAL-Konto anmelden." });
+      const answer = req.method === "POST" && answerWrite.exec(route);
+      if (
+        answer &&
+        escrowConfig().enabled &&
+        !(await escrowFunded(db, answer[1]))
+      )
+        return reply
+          .code(409)
+          .send({ error: "Bitte zuerst das Honorar hinterlegen." });
       const response = await send(route, req, cookies);
       if (!response)
         return reply

@@ -34,3 +34,8 @@ CREATE INDEX IF NOT EXISTS portal_login_flow_expiry ON portal_login_flows(expire
 CREATE TABLE IF NOT EXISTS portal_entry_details(user_id text PRIMARY KEY REFERENCES portal_users(id), details text NOT NULL);
 ALTER TABLE portal_cases ADD COLUMN IF NOT EXISTS scope_confirmed timestamptz;
 ALTER TABLE portal_sessions ADD COLUMN IF NOT EXISTS case_session text;
+CREATE TABLE IF NOT EXISTS portal_escrow (
+ case_id text PRIMARY KEY, reference text NOT NULL, customer text NOT NULL,
+ deliver_by bigint NOT NULL, accept_by bigint NOT NULL, lovelace text NOT NULL,
+ hash text NOT NULL, unsigned text NOT NULL, signed text, funded timestamptz
+);

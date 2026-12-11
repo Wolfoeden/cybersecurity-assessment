@@ -74,6 +74,7 @@ export type CaseRecord = {
   revision: number;
   scope_review_status?: string;
   scope_version?: number;
+  scope_client_confirmed?: boolean;
   stopped?: { reason?: string } | null;
   customer_decision?: { at?: string } | null;
   pilot_ack?: Record<string, unknown>;
@@ -111,4 +112,16 @@ export type CaseRecord = {
 export type CaseResult = {
   case: CaseRecord;
   viewer: { id: string; case_role: string };
+};
+export type Escrow = {
+  enabled: boolean;
+  ada: number;
+  deliverDays: number;
+  acceptDays: number;
+  assessor: string;
+  arbitrator: string;
+  state: "open" | "pending" | "funded";
+  hash: string | null;
+  deliverBy: number | null;
+  acceptBy: number | null;
 };

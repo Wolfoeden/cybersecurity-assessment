@@ -21,6 +21,20 @@ Der Senior erstellt unter „Kunden einladen“ einen Auftrag und gibt den angez
 
 Für den Betrieb mit bestehenden Fällen setzt der Dienst zusätzlich `PORTAL_CASE_BACKEND` auf die interne URL der XPORTAL-Fall-API und `PORTAL_CASE_SESSION_KEY` auf einen eigenen zufälligen 256-Bit-Schlüssel in Hex. Das neue Portal ruft die Fall-API im Kontext des bestätigten XPORTAL-Kontos auf. Fallnummern, Versionen, Rechte, Nachweise und Prüfspur bleiben in der ISMS-Datenbank. PostgreSQL im Portal hält die Anmeldung mit verschlüsselter Sitzung für den Fall-API-Aufruf. Das Prüfteam öffnet die bestehende Oberfläche über „Prüfarbeitsplatz öffnen“. Kunden bleiben bei ihren Aufgaben und den veröffentlichten Fragen im Portal. Die Nginx-Konfiguration unter `deploy/dev-portal.nginx` führt die Rückwege der Projektbörse zum XPORTAL-Backend. Das Portal kann die dort ausgestellte Sitzung auf derselben Domain nach Prüfung durch den Anmeldedienst übernehmen.
 
+## Honorar bei bestehenden Fällen (Preprod)
+
+Bei bestehenden XPORTAL-Fällen hinterlegt der Kunde das Honorar nach der Bestätigung des Prüfumfangs und vor der ersten Frage. Der Server baut die Einzahlung, die Kunden-Wallet signiert sie über CIP-30, und der Server prüft die Bestätigung auf Preprod. Bis dahin nimmt der Server keine Antworten an.
+
+| Variable | Bedeutung | Standard |
+|---|---|---|
+| `PORTAL_ESCROW_ASSESSOR` | Preprod-Adresse, die das Honorar für den Prüfer empfängt und die Lieferung signiert. Ohne sie bleibt die Einzahlung ausgeschaltet. | keiner |
+| `PORTAL_ESCROW_ARBITRATOR` | Preprod-Adresse der Schiedsstelle | die am 11.12.2026 benannte Adresse im Code |
+| `PORTAL_ESCROW_ADA` | Honorar in tADA | 1000 |
+| `PORTAL_ESCROW_DELIVERY_DAYS` | Lieferfrist ab Einzahlung | 30 |
+| `PORTAL_ESCROW_ACCEPT_DAYS` | Annahmefrist nach der Lieferfrist | 14 |
+
+Der Validator verlangt drei verschiedene Schlüssel für Kunde, Prüfer und Schiedsstelle. Sind Prüfer- und Schiedsstellen-Adresse gleich, bleibt die Einzahlung ausgeschaltet, sonst wäre das Honorar dauerhaft gesperrt. Für Mainnet beide Adressen neu setzen.
+
 ## Öffentlicher Nachweis auf Cardano Preprod
 
 Für einen walletgebundenen Testfall vor dem Seed die beiden vereinbarten Zahlungsschlüssel-Hashes in `PREPROD_CUSTOMER_KEY` und `PREPROD_ASSESSOR_KEY` setzen. Der Seed gibt eine zufällige Auftragsreferenz aus. Den bestehenden Assessment-Escrow mit dieser Referenz und 5 tADA finanzieren und die freigegebene PDF über den Prüfer registrieren. Die Wallet-Transaktionen für Finanzierung und Lieferung werden außerhalb des Webservers mit den Bindings in `off-chain` signiert. Der Prüfer registriert ihre IDs mit authentifiziertem `POST /api/cases/:id/chain` und JSON `{revision,stage,hash}` (Stufen `funding` und `delivery`). Der Backend-Abgleich prüft Skriptadresse, Auftragsreferenz, Geldbetrag, verkettete Ausgaben, erwartete Schlüssel, Transaktionsgültigkeit und Dokumenthash. Der öffentliche Beleg ist eine Assessment-Escrow-Lieferung auf Preprod.

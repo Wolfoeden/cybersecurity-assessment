@@ -42,7 +42,7 @@ export class AssessmentEscrow {
       datum: { type: "inline", data: orderDatum(order, hash) } });
   }
 
-  async fund(order: AssessmentOrder, wallet: TxWallet) {
+  async fund(order: AssessmentOrder, wallet: TxWallet | string) {
     const keys = [order.customer, order.assessor, order.arbitrator].map(a => deserializeAddress(a).pubKeyHash);
     if (new Set(keys).size !== 3 || !keys.every(key => /^[0-9a-f]{56}$/.test(key))) throw new Error("Three distinct signing keys required");
     if (!/^[0-9a-f]{64}$/.test(order.reference) || order.lovelace <= 0n ||

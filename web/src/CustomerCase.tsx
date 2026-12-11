@@ -9,11 +9,13 @@ import {
   Paperclip,
   Printer,
   UserRound,
+  Wallet,
 } from "lucide-react";
 import { Questionnaire } from "./Questionnaire";
 import type { CaseView } from "../shared/model";
 import { api, message } from "./api";
 import type {
+  Escrow,
   CaseRecord,
   CaseResult,
   Participant,
@@ -41,6 +43,7 @@ type Step =
   | "stopped"
   | "participants"
   | "scope"
+  | "fee"
   | "questions"
   | "work"
   | "facts"
@@ -69,11 +72,19 @@ function openWork(c: CaseRecord) {
       ["Offen", "In Bearbeitung", "Nacharbeit"].includes(w.status),
   );
 }
-function stepOf(c: CaseRecord): Step {
+function stepOf(c: CaseRecord, escrow: Escrow | null): Step {
   const s = c.process?.step;
   if (s === "gestoppt") return "stopped";
   if (s === "beteiligte") return "participants";
   if (c.scope_review_status === "zur_kundenpruefung") return "scope";
+  // The fee is in escrow before the first question.
+  if (
+    escrow?.enabled &&
+    escrow.state !== "funded" &&
+    s === "erhebung" &&
+    (c.scope_client_confirmed || (c.tasks ?? []).length > 0)
+  )
+    return "fee";
   if ((c.tasks ?? []).some(editableTask)) return "questions";
   if (openWork(c).length) return "work";
   if (s === "faktenpruefung" && c.draft) return "facts";
@@ -81,7 +92,8 @@ function stepOf(c: CaseRecord): Step {
   if (c.customer_input_editable) return "input";
   return "waiting";
 }
-function phaseOf(c: CaseRecord) {
+function phaseOf(c: CaseRecord, step: Step) {
+  if (step === "fee" || step === "scope") return 1;
   switch (c.process?.step) {
     case "auftrag_eingegangen":
     case "beteiligte":
@@ -96,7 +108,7 @@ function phaseOf(c: CaseRecord) {
       return 3;
   }
 }
-function banner(step: Step, c: CaseRecord) {
+function banner(step: Step, c: CaseRecord, escrow: Escrow | null) {
   const [who = "", what = ""] = (c.process?.waiting_for || "").split(" · ");
   const yours = (text: string) => ({
     mine: true,
@@ -105,7 +117,19 @@ function banner(step: Step, c: CaseRecord) {
   });
   if (step === "participants")
     return yours("Ansprechperson für die Prüfung benennen");
-  if (step === "scope") return yours("Prüfumfang lesen und bestätigen");
+  if (step === "scope")
+    return yours(
+      escrow?.enabled && escrow.state === "open"
+        ? "Umfang prüfen, bestätigen und das Honorar per Wallet hinterlegen"
+        : "Prüfumfang lesen und bestätigen",
+    );
+  if (step === "fee" && escrow?.state === "pending")
+    return {
+      mine: false,
+      label: "Transaktion ausstehend",
+      text: "Ihre Einzahlung wird auf Cardano bestätigt",
+    };
+  if (step === "fee") return yours("Honorar per Wallet hinterlegen");
   if (step === "work") {
     const n = openWork(c).length;
     return yours(
@@ -157,11 +181,17 @@ export function CustomerCase({
   const [busy, lock] = useState(false),
     [error, fail] = useState(""),
     [notice, inform] = useState(""),
-    [asking, ask] = useState(false);
+    [asking, ask] = useState(false),
+    [escrow, setEscrow] = useState<Escrow | null>(null),
+    [escrowLoaded, escrowDone] = useState(false),
+    [wallet, pickWallet] = useState("");
   const c = result.case;
   const acked = Boolean(c.pilot_ack?.[result.viewer.id]);
-  const step = stepOf(c);
-  const phase = phaseOf(c);
+  const step = stepOf(c, escrow);
+  const phase = phaseOf(c, step);
+  const escrowPath = endpoint("/escrow/" + c.id);
+  const escrowAction = (action: string) =>
+    endpoint("/escrow/" + c.id + "/" + action);
   const send: Send = async (suffix, body = {}) => {
     const cur = latest.current.case;
     const next = await api<CaseResult>(
@@ -190,6 +220,64 @@ export function CustomerCase({
     if (!latest.current.case.pilot_ack?.[result.viewer.id])
       await send("/pilot/ack");
   };
+  useEffect(() => {
+    let active = true;
+    api<Escrow>(escrowPath)
+      .then((v) => active && setEscrow(v))
+      .catch(() => active && setEscrow(null))
+      .finally(() => active && escrowDone(true));
+    return () => {
+      active = false;
+    };
+  }, [c.id]);
+  // A sent deposit is checked on Preprod until it is confirmed.
+  useEffect(() => {
+    if (escrow?.state !== "pending") return;
+    let active = true;
+    const id = setInterval(() => {
+      api<Escrow>(escrowPath)
+        .then((v) => active && setEscrow(v))
+        .catch(() => {});
+    }, 7000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [escrow?.state, c.id]);
+  async function fund() {
+    const entry = wallets().find(([k]) => k === (wallet || wallets()[0]?.[0]));
+    if (!entry)
+      throw Error("Bitte eine Cardano-Wallet für Preprod im Browser öffnen.");
+    const w = await entry[1].enable();
+    if ((await w.getNetworkId()) !== 0)
+      throw Error("Bitte in der Wallet Cardano Preprod wählen.");
+    const p = await api<{
+      hash: string;
+      unsigned: string;
+      signed: string | null;
+    }>(escrowAction("plan"), "POST", { address: await w.getChangeAddress() });
+    let signed = p.signed;
+    if (!signed) {
+      const witness = await w.signTx(p.unsigned, true);
+      signed = (
+        await api<{ signed: string }>(escrowAction("witness"), "POST", {
+          hash: p.hash,
+          witness,
+        })
+      ).signed;
+    }
+    try {
+      if ((await w.submitTx(signed)) !== p.hash)
+        throw Error("Die Wallet meldet eine andere Transaktion.");
+    } catch (e) {
+      // Already submitted earlier: the status check below settles it.
+      const v = await api<Escrow>(escrowPath);
+      setEscrow(v);
+      if (v.state === "open") throw e;
+      return;
+    }
+    setEscrow(await api<Escrow>(escrowPath));
+  }
   // While the team works, the page refreshes itself. No reload button.
   useEffect(() => {
     if (!["waiting", "report", "stopped", "input"].includes(step)) return;
@@ -210,6 +298,7 @@ export function CustomerCase({
     };
   }, [step, c.id]);
 
+  if (!escrowLoaded) return <p className="lbl">Wird geladen …</p>;
   if (step === "questions")
     return (
       <CustomerQuestionnaire
@@ -221,7 +310,7 @@ export function CustomerCase({
         done={() => inform("Antworten eingereicht.")}
       />
     );
-  const next = banner(step, c);
+  const next = banner(step, c, escrow);
   const senior = personName(c.process?.team?.senior);
   const status = (
     <>
@@ -244,6 +333,9 @@ export function CustomerCase({
           <div className="pillrow">
             {c.product && <span className="chip mute">{c.product}</span>}
             {senior && <span className="chip mute">Prüfer {senior}</span>}
+            {escrow?.state === "funded" && (
+              <span className="chip ok">Honorar hinterlegt</span>
+            )}
           </div>
         </div>
         {step === "scope" && !asking ? (
@@ -298,6 +390,8 @@ export function CustomerCase({
             ) : (
               <ScopeView c={c} />
             )
+          ) : step === "fee" ? (
+            <ScopeView c={c} confirmed />
           ) : step === "work" ? (
             <WorkStep
               key={openWork(c)[0].id}
@@ -327,12 +421,28 @@ export function CustomerCase({
                 acked={acked}
                 busy={busy}
                 senior={senior}
+                escrow={escrow}
+                wallet={<WalletPick value={wallet} pick={pickWallet} />}
                 confirm={() =>
-                  act(async () => {
-                    await ack();
-                    await send("/scope/confirm-customer");
-                  }, "Prüfumfang bestätigt.")
+                  act(
+                    async () => {
+                      await ack();
+                      await send("/scope/confirm-customer");
+                      if (escrow?.enabled && escrow.state === "open")
+                        await fund();
+                    },
+                    escrow?.enabled
+                      ? "Prüfumfang bestätigt, Einzahlung gesendet."
+                      : "Prüfumfang bestätigt.",
+                  )
                 }
+              />
+            ) : step === "fee" && escrow ? (
+              <FeePanel
+                escrow={escrow}
+                busy={busy}
+                wallet={<WalletPick value={wallet} pick={pickWallet} />}
+                pay={() => act(fund, "Einzahlung gesendet.")}
               />
             ) : step === "facts" ? (
               <FactFeedback busy={busy} act={act} send={send} />
@@ -475,12 +585,16 @@ function Participants({
   );
 }
 
-function ScopeView({ c }: { c: CaseRecord }) {
+function ScopeView({ c, confirmed }: { c: CaseRecord; confirmed?: boolean }) {
   return (
     <section className="card sheet stage">
       <div className="sech">
         <h2>Ihr Prüfumfang</h2>
-        <span className="lbl">Bitte vollständig lesen</span>
+        {confirmed ? (
+          <span className="chip ok">Bestätigt</span>
+        ) : (
+          <span className="lbl">Bitte vollständig lesen</span>
+        )}
       </div>
       {c.objective && (
         <div className="block">
@@ -523,23 +637,35 @@ function ScopeConfirm({
   acked,
   busy,
   senior,
+  escrow,
+  wallet,
   confirm,
 }: {
   c: CaseRecord;
   acked: boolean;
   busy: boolean;
   senior: string;
+  escrow: Escrow | null;
+  wallet: React.ReactNode;
   confirm: () => void;
 }) {
   const [ok, setOk] = useState(false),
     [consent, setConsent] = useState(acked);
+  const pay = !!escrow?.enabled && escrow.state === "open";
   return (
     <>
-      <h2>Bestätigen</h2>
-      <p className="muted">
-        Danach gibt {senior || "Ihr Prüfer"} den Umfang frei und stellt Ihnen
-        die Fragen bereit.
-      </p>
+      {pay ? (
+        <FeeFacts escrow={escrow} />
+      ) : (
+        <>
+          <h2>Bestätigen</h2>
+          <p className="muted">
+            Danach gibt {senior || "Ihr Prüfer"} den Umfang frei und stellt
+            Ihnen die Fragen bereit.
+          </p>
+        </>
+      )}
+      {pay && wallet}
       <div className="checks">
         {!acked && <Consent checked={consent} set={setConsent} />}
         <label className="check">
@@ -549,7 +675,11 @@ function ScopeConfirm({
             onChange={(e) => setOk(e.target.checked)}
           />
           <span>
-            <strong>Umfang und Ausschlüsse bestätigen</strong>
+            <strong>
+              {pay
+                ? "Umfang, Ausschlüsse und Fristen bestätigen"
+                : "Umfang und Ausschlüsse bestätigen"}
+            </strong>
             <small>
               {c.scope_version
                 ? "Fassung " + c.scope_version
@@ -560,11 +690,175 @@ function ScopeConfirm({
       </div>
       <button
         className="btn p big"
-        disabled={busy || !ok || !consent}
+        disabled={busy || !ok || !consent || (pay && !wallets().length)}
         onClick={confirm}
       >
-        Prüfumfang bestätigen <ArrowRight />
+        {pay ? (
+          <>
+            <Wallet /> Bestätigen und Honorar hinterlegen
+          </>
+        ) : (
+          <>
+            Prüfumfang bestätigen <ArrowRight />
+          </>
+        )}
       </button>
+      {pay && <PublicNote />}
+    </>
+  );
+}
+
+interface WalletApi {
+  getNetworkId(): Promise<number>;
+  getChangeAddress(): Promise<string>;
+  signTx(tx: string, partial: boolean): Promise<string>;
+  submitTx(tx: string): Promise<string>;
+}
+type WalletEntry = { name?: string; enable(): Promise<WalletApi> };
+function wallets() {
+  return Object.entries(
+    (window as Window & { cardano?: Record<string, WalletEntry> }).cardano ||
+      {},
+  ).filter(([, w]) => typeof w?.enable === "function");
+}
+const short = (a: string) =>
+  a.length > 24 ? a.slice(0, 14) + "…" + a.slice(-6) : a;
+const day = (ms: number) => new Date(ms).toLocaleDateString("de-DE");
+
+function FeeFacts({ escrow }: { escrow: Escrow }) {
+  return (
+    <>
+      <div className="sech">
+        <h2>Honorar und Fristen</h2>
+        <span className="chip info">Cardano Preprod</span>
+      </div>
+      <div className="amount">
+        <span className="num">{escrow.ada.toLocaleString("de-DE")}</span>
+        <span className="muted">tADA</span>
+      </div>
+      <dl className="facts">
+        <dt>Lieferfrist</dt>
+        <dd>
+          {escrow.deliverBy
+            ? day(escrow.deliverBy)
+            : escrow.deliverDays + " Tage nach Einzahlung"}
+        </dd>
+        <dt>Annahmefrist</dt>
+        <dd>
+          {escrow.acceptBy
+            ? day(escrow.acceptBy)
+            : escrow.acceptDays + " Tage nach der Lieferfrist"}
+        </dd>
+        <dt>Empfänger</dt>
+        <dd>XPORTAL für Ihren Prüfer</dd>
+        <dt>Schiedsstelle</dt>
+        <dd className="mono">{short(escrow.arbitrator)}</dd>
+        <dt>Rückforderung</dt>
+        <dd>Ohne Bericht zurück an Sie</dd>
+      </dl>
+    </>
+  );
+}
+
+function PublicNote() {
+  return (
+    <p className="lbl note">
+      Öffentlich auf Cardano: Referenz, Betrag, Fristen und Wallet-Adressen.
+      Firmenname und Antworten bleiben privat.
+    </p>
+  );
+}
+
+function WalletPick({
+  value,
+  pick,
+}: {
+  value: string;
+  pick: (v: string) => void;
+}) {
+  const list = wallets();
+  if (!list.length)
+    return (
+      <p className="lbl note">
+        Keine Cardano-Wallet gefunden. Bitte eine Preprod-Wallet wie Lace oder
+        Eternl im Browser öffnen und die Seite neu laden.
+      </p>
+    );
+  if (list.length === 1)
+    return (
+      <div className="check static">
+        <Wallet size={18} />
+        <span>
+          <strong>Wallet {list[0][1].name || list[0][0]}</strong>
+          <small>Die Wallet zeigt Betrag und Gebühr vor dem Signieren.</small>
+        </span>
+      </div>
+    );
+  return (
+    <label>
+      Wallet
+      <select
+        value={value || list[0][0]}
+        onChange={(e) => pick(e.target.value)}
+      >
+        {list.map(([k, w]) => (
+          <option key={k} value={k}>
+            {w.name || k}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function FeePanel({
+  escrow,
+  busy,
+  wallet,
+  pay,
+}: {
+  escrow: Escrow;
+  busy: boolean;
+  wallet: React.ReactNode;
+  pay: () => void;
+}) {
+  if (escrow.state === "pending")
+    return (
+      <>
+        <FeeFacts escrow={escrow} />
+        <div className="check static">
+          <span className="spin" aria-hidden="true" />
+          <span>
+            <strong>Transaktion ausstehend</strong>
+            <small>
+              Die Bestätigung auf Preprod dauert meist unter einer Minute.
+            </small>
+          </span>
+        </div>
+        {escrow.hash && (
+          <a
+            className="lbl mono"
+            href={"https://preprod.cexplorer.io/tx/" + escrow.hash}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {short(escrow.hash)} ansehen
+          </a>
+        )}
+      </>
+    );
+  return (
+    <>
+      <FeeFacts escrow={escrow} />
+      {wallet}
+      <button
+        className="btn p big"
+        disabled={busy || !wallets().length}
+        onClick={pay}
+      >
+        <Wallet /> Honorar hinterlegen und signieren
+      </button>
+      <PublicNote />
     </>
   );
 }
