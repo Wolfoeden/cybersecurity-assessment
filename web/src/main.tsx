@@ -1,3 +1,5 @@
+import { ExistingCases } from "./ExistingCases";
+import { Entry, EntryDetails, Invitation, CustomerScope } from "./Entry";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -11,7 +13,7 @@ import {
 import { Questionnaire } from "./Questionnaire";
 import { Report } from "./Report";
 import { ReviewPanel } from "./Review";
-import { api, message } from "./api";
+import { api, message, setActor, newTab } from "./api";
 import type { Identity, CaseView } from "../shared/model";
 import "../../docs/design/tokens.css";
 import "../../docs/design/components.css";
@@ -21,6 +23,7 @@ function App() {
   const [user, identity] = useState<Identity | null>(null),
     [c, set] = useState<CaseView | null>(null),
     [cases, list] = useState<{ id: string; name: string }[]>([]);
+  const [existingMode, setExistingMode] = useState(false);
   const [ready, done] = useState(false),
     [error, fail] = useState(""),
     [theme, setTheme] = useState(
@@ -37,7 +40,9 @@ function App() {
   }
   async function init() {
     const u = await api<Identity>("/api/me");
+    setActor(u.id);
     identity(u);
+    if (u.existingCases) return;
     const found = await api<{ id: string; name: string }[]>("/api/cases");
     list(found);
     const id = new URLSearchParams(location.search).get("fall");
@@ -45,7 +50,15 @@ function App() {
     else if (found.length === 1) await open(found[0].id);
   }
   useEffect(() => {
-    init()
+    const config = api<{ existingCases: boolean }>("/api/auth/methods")
+      .then((v) => setExistingMode(v.existingCases))
+      .catch((e) => fail(message(e)));
+    if (new URLSearchParams(location.search).get("wechsel") === "1") {
+      void config.finally(() => done(true));
+      return;
+    }
+    config
+      .then(() => init())
       .catch((e) => {
         if (e.status !== 401) fail(message(e));
       })
@@ -96,7 +109,20 @@ function App() {
         </div>
         {user && (
           <>
-            <span className="chip mute role">{user.name}</span>
+            <span className="chip mute role">
+              {user.existingCases ? (
+                user.name
+              ) : (
+                <>
+                  {user.role === "senior"
+                    ? "Prüfer"
+                    : user.role === "pioneer"
+                      ? "Pionier"
+                      : "Kunde"}{" "}
+                  · {user.name}
+                </>
+              )}
+            </span>
             <button
               className="ib"
               title="Abmelden"
@@ -104,7 +130,7 @@ function App() {
               onClick={async () => {
                 try {
                   await api("/api/logout", "POST");
-                  location.assign("/");
+                  location.assign("/?wechsel=1");
                 } catch (e) {
                   fail(message(e));
                 }
@@ -119,6 +145,11 @@ function App() {
         {error && <p role="alert">{error}</p>}
         {!ready ? (
           <p>Fall wird geladen …</p>
+        ) : !user &&
+          (existingMode ||
+            new URLSearchParams(location.search).get("zugang") !==
+              "bestand") ? (
+          <Entry />
         ) : !user ? (
           <form
             className="card sheet login"
@@ -127,6 +158,7 @@ function App() {
               const f = new FormData(e.currentTarget);
               fail("");
               try {
+                newTab();
                 await api("/api/login", "POST", {
                   email: f.get("email"),
                   password: f.get("password"),
@@ -161,6 +193,8 @@ function App() {
               Anmelden <ArrowRight />
             </button>
           </form>
+        ) : user.existingCases ? (
+          <ExistingCases />
         ) : !c ? (
           <section className="card sheet">
             <h1>Ihre Fälle</h1>
@@ -175,8 +209,10 @@ function App() {
                   <ArrowRight />
                 </button>
               ))
+            ) : user.role === "senior" ? (
+              <p>Legen Sie einen Prüfauftrag über „Kunden einladen“ an.</p>
             ) : (
-              <p>Ihnen ist noch kein Fall zugeordnet.</p>
+              <EntryDetails user={user} />
             )}
           </section>
         ) : (
@@ -194,6 +230,11 @@ function App() {
             )}
             {c.status === "released" ? (
               <Report c={c} customer={user.role === "customer"} update={set} />
+            ) : user.role === "customer" &&
+              c.status === "draft" &&
+              !c.scopeConfirmed &&
+              !Object.keys(c.answers).length ? (
+              <CustomerScope c={c} update={set} />
             ) : user.role === "customer" &&
               c.status === "draft" &&
               c.chain.customerKey &&
@@ -240,6 +281,7 @@ function App() {
             )}
           </>
         )}
+        {!user?.existingCases && user?.role === "senior" && <Invitation />}
       </main>
     </div>
   );

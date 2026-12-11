@@ -1,3 +1,4 @@
+import { tabId } from "./api";
 import React, { useRef, useState } from "react";
 import {
   Download,
@@ -82,7 +83,7 @@ export function Report({
         </div>
         <a
           className="btn p"
-          href={"/api/cases/" + c.id + "/report.pdf"}
+          href={"/api/cases/" + c.id + "/report.pdf?tab=" + tabId()}
           download
         >
           <Download />

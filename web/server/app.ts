@@ -1,3 +1,13 @@
+import { existingCaseRoutes, usesExistingCases } from "./existing.ts";
+import { entryRoutes } from "./entry.ts";
+import {
+  beginSession,
+  pinSession,
+  selectedSession,
+  tabCookie,
+} from "./session.ts";
+import { randomUUID } from "node:crypto";
+import { profile } from "../shared/model.ts";
 import Fastify, { type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
@@ -65,30 +75,39 @@ export async function appFor(db: DB, secure = false) {
     const e = err as Error & { statusCode?: number };
     const code = e instanceof z.ZodError ? 400 : e.statusCode || 500;
     if (code >= 500) req.log.error({ err: e });
-    reply
-      .code(code)
-      .send({
-        error:
-          code >= 500
-            ? "Anfrage fehlgeschlagen."
-            : code === 400
-              ? "Bitte prüfen Sie Ihre Eingaben."
-              : e.message,
-      });
+    reply.code(code).send({
+      error:
+        code >= 500
+          ? "Anfrage fehlgeschlagen."
+          : code === 400
+            ? "Bitte prüfen Sie Ihre Eingaben."
+            : e.message,
+    });
   });
+  entryRoutes(app, db, secure);
+  existingCaseRoutes(app, db, secure);
   async function actor(req: FastifyRequest) {
     const [user] = await db.rows<Actor>(
-      "SELECT u.id,u.tenant,u.role,u.name FROM portal_sessions s JOIN portal_users u ON u.id=s.user_id WHERE s.token=$1 AND s.expires>now()",
-      [sha(req.cookies.session || "")],
+      `SELECT u.id,u.tenant,u.role,u.name,(s.case_session IS NOT NULL) AS "existingCases" FROM portal_sessions s JOIN portal_users u ON u.id=s.user_id WHERE s.token=$1 AND s.expires>now()`,
+      [sha(selectedSession(req))],
     );
-    return user || stop(401, "Bitte anmelden.");
+    if (!user || (usesExistingCases() && !user.existingCases)) stop(401, "Bitte erneut anmelden.");
+    if (
+      req.headers["x-portal-actor"] &&
+      req.headers["x-portal-actor"] !== user.id
+    )
+      stop(
+        409,
+        "Das angemeldete Konto hat gewechselt. Bitte öffnen Sie den Fall mit dem ursprünglichen Konto erneut.",
+      );
+    return user;
   }
   async function load(req: FastifyRequest, role?: Actor["role"]) {
     const user = await actor(req);
     if (role && role !== user.role) stop(403, "Für Ihre Rolle gesperrt.");
     const { id } = z.object({ id: z.uuid() }).parse(req.params);
     const [c] = await db.rows<CaseView>(
-      `SELECT c.id,c.name,c.status,c.revision,c.profile,c.answers,c.reviews,u.name AS senior,c.reference,c.chain,c.digest,c.released,(SELECT hash FROM portal_payment p WHERE p.case_id=c.id AND p.signed IS NOT NULL) AS "paymentHash" FROM portal_cases c JOIN portal_users u ON u.id=c.senior WHERE c.id=$1 AND c.tenant=$2 AND (c.customer=$3 OR c.senior=$3)`,
+      `SELECT c.id,c.name,c.status,c.revision,c.scope_confirmed AS "scopeConfirmed",c.profile,c.answers,c.reviews,u.name AS senior,c.reference,c.chain,c.digest,c.released,(SELECT hash FROM portal_payment p WHERE p.case_id=c.id AND p.signed IS NOT NULL) AS "paymentHash" FROM portal_cases c JOIN portal_users u ON u.id=c.senior WHERE c.id=$1 AND c.tenant=$2 AND (c.customer=$3 OR c.senior=$3)`,
       [id, user.tenant, user.id],
     );
     if (!c) stop(404, "Fall nicht gefunden.");
@@ -115,6 +134,8 @@ export async function appFor(db: DB, secure = false) {
     "/api/login",
     { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
     async (req, reply) => {
+      if (usesExistingCases())
+        stop(403, "Bitte mit Ihrem XPORTAL-Konto anmelden.");
       const { email, password } = z
         .object({ email: z.email().max(200), password: z.string().max(250) })
         .parse(req.body);
@@ -124,31 +145,99 @@ export async function appFor(db: DB, secure = false) {
       );
       if (!(await matches(password, u?.secret || dummy)) || !u)
         stop(401, "E-Mail oder Passwort ist falsch.");
-      const token = randomBytes(32).toString("hex");
-      await db.rows(
-        "INSERT INTO portal_sessions VALUES ($1,$2,now()+interval '8 hours')",
-        [sha(token), u.id],
-      );
-      reply.setCookie("session", token, {
-        httpOnly: true,
-        sameSite: "strict",
-        secure,
-        path: "/",
-        maxAge: 28800,
-      });
+      await beginSession(db, reply, u.id, req.headers["x-portal-tab"], secure);
       return { ok: true };
     },
   );
   app.post("/api/logout", async (req, reply) => {
     await db.rows("DELETE FROM portal_sessions WHERE token=$1", [
-      sha(req.cookies.session || ""),
+      sha(selectedSession(req)),
     ]);
-    reply.clearCookie("session", { path: "/" });
+    const name = tabCookie(req.headers["x-portal-tab"]);
+    if (name) reply.clearCookie(name, { path: "/" });
+    if (selectedSession(req) === req.cookies.session)
+      reply.clearCookie("session", { path: "/" });
     return { ok: true };
   });
-  app.get("/api/me", async (req) => {
+  app.get("/api/me", async (req, reply) => {
     const u = await actor(req);
-    return { id: u.id, name: u.name, role: u.role };
+    pinSession(
+      reply,
+      req.headers["x-portal-tab"],
+      selectedSession(req),
+      secure,
+    );
+    return {
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      existingCases: u.existingCases,
+    };
+  });
+  app.get("/api/entry/details", async (req) => {
+    const u = await actor(req);
+    const [row] = await db.rows<{ details: string }>(
+      "SELECT details FROM portal_entry_details WHERE user_id=$1",
+      [u.id],
+    );
+    return { details: row?.details || "" };
+  });
+  app.put("/api/entry/details", async (req) => {
+    const u = await actor(req);
+    const { details } = z
+      .object({ details: z.string().trim().min(2).max(2000) })
+      .parse(req.body);
+    await db.rows(
+      "INSERT INTO portal_entry_details VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET details=EXCLUDED.details",
+      [u.id, details],
+    );
+    return { details };
+  });
+  app.post("/api/invitations", async (req) => {
+    const u = await actor(req);
+    if (u.role !== "senior")
+      stop(403, "Einladungen erstellt der zugeordnete Prüfer.");
+    const { email, name } = z
+      .object({
+        email: z.email().max(254),
+        name: z.string().trim().min(2).max(160),
+      })
+      .parse(req.body);
+    const id = randomUUID();
+    const rows = await db.rows<{ id: string }>(
+      `WITH recipient AS (
+      INSERT INTO portal_users(id,tenant,email,name,role,secret) VALUES($1,$2,$3,$3,'customer',$4)
+      ON CONFLICT(email) DO UPDATE SET tenant=EXCLUDED.tenant WHERE portal_users.role='customer'
+      AND (portal_users.tenant=EXCLUDED.tenant OR NOT EXISTS (SELECT 1 FROM portal_cases WHERE customer=portal_users.id))
+      RETURNING id,tenant)
+      INSERT INTO portal_cases(id,tenant,customer,senior,name,profile,reference)
+      SELECT $5,tenant,id,$6,$7,$8,$9 FROM recipient RETURNING id`,
+      [
+        randomUUID(),
+        u.tenant,
+        email.toLowerCase(),
+        await passwordHash(randomBytes(32).toString("hex")),
+        id,
+        u.id,
+        name,
+        JSON.stringify(profile),
+        randomBytes(32).toString("hex"),
+      ],
+    );
+    if (!rows.length)
+      stop(
+        409,
+        "Für diese Adresse kann in Ihrem Mandanten kein Kundenauftrag angelegt werden.",
+      );
+    return { id };
+  });
+  app.post("/api/cases/:id/scope", async (req) => {
+    const c = await load(req, "customer");
+    if (c.status !== "draft")
+      stop(409, "Der Auftrag wurde bereits eingereicht.");
+    const { revision: rev } = z.object({ revision }).parse(req.body);
+    if (!c.scopeConfirmed) await change(c, rev, "scope_confirmed=now()", []);
+    return load(req);
   });
   app.get("/api/cases", async (req) => {
     const u = await actor(req);
@@ -204,6 +293,8 @@ export async function appFor(db: DB, secure = false) {
     if (c.status !== "draft") stop(409, "Der Fragebogen ist eingereicht.");
     if (c.chain.customerKey && !c.chain.funding)
       stop(409, "Die Einzahlung ist noch offen.");
+    if (!c.scopeConfirmed && !Object.keys(c.answers).length)
+      stop(409, "Bestätigen Sie zuerst den Prüfumfang.");
     if (!c.profile.questions.some((q) => q.id === v.key))
       stop(400, "Unbekannte Frage.");
     await change(c, v.revision, "answers=$3", [

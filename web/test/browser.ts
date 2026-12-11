@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -14,14 +14,20 @@ const browser = await chromium.launch({
   headless: true,
 });
 const errors: string[] = [];
-async function login(role: "customer" | "senior", width = 1440) {
-  const context = await browser.newContext({
-    viewport: { width, height: 960 },
-    acceptDownloads: true,
-  });
+async function login(
+  role: "customer" | "senior",
+  width = 1440,
+  shared?: BrowserContext,
+) {
+  const context =
+    shared ??
+    (await browser.newContext({
+      viewport: { width, height: 960 },
+      acceptDownloads: true,
+    }));
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(origin + "/?fall=" + account.id);
+  await page.goto(origin + "/?zugang=bestand&wechsel=1&fall=" + account.id);
   await page.getByLabel("E-Mail", { exact: true }).fill(account[role].email);
   await page
     .getByLabel("Passwort", { exact: true })
@@ -79,7 +85,12 @@ try {
       .waitFor();
     await downloadAndCheck(p);
   } else {
+    await p.getByRole("button", { name: "Prüfumfang bestätigen" }).click();
     await p.getByRole("button", { name: "Los geht’s" }).click();
+    const parallelSenior = await login("senior", 1440, p.context());
+    await parallelSenior
+      .getByRole("heading", { name: "Wartet auf den Kunden" })
+      .waitFor();
     await p
       .getByRole("button", { name: /Umgesetzt$/ })
       .first()
@@ -87,15 +98,13 @@ try {
     await p
       .getByLabel("Erläuterung")
       .fill("Für die Administratorkonten ist MFA im Testsystem aktiviert.");
-    await p
-      .getByLabel("Nachweis anfügen")
-      .setInputFiles({
-        name: "MFA-Testnachweis.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from(
-          "Synthetischer Richtlinienauszug: Testgruppe Administratoren, MFA verpflichtend, geprüft am 11.12.2026.",
-        ),
-      });
+    await p.getByLabel("Nachweis anfügen").setInputFiles({
+      name: "MFA-Testnachweis.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(
+        "Synthetischer Richtlinienauszug: Testgruppe Administratoren, MFA verpflichtend, geprüft am 11.12.2026.",
+      ),
+    });
     await p
       .getByText("MFA-Testnachweis.txt", { exact: false })
       .first()

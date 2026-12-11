@@ -457,3 +457,178 @@ a {
     }
   }
 }
+.entry {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 32px;
+  min-height: min(750px, calc(100vh - 135px));
+}
+main:has(.entry) {
+  max-width: 1480px;
+}
+.entry-intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 40px;
+  padding: clamp(24px, 4vw, 48px);
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 10% 0%, #233b30, transparent 62%),
+    linear-gradient(150deg, #1a2b23, #101c17 85%);
+  color: #e2ece6;
+}
+.entry-intro h1,
+.entry-intro strong,
+.entry-intro .wordmark {
+  color: #f2f7f3;
+}
+.entry-intro .eyebrow,
+.entry-intro li span {
+  color: #ade6b7;
+}
+.entry-intro h1 {
+  max-width: 520px;
+  font-size: clamp(34px, 4vw, 48px);
+  margin: 18px 0;
+}
+.entry-intro p {
+  color: #d8e3dd;
+  font-size: 17px;
+  max-width: 520px;
+}
+.entry-intro ol {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 0;
+}
+.entry-intro li {
+  padding: 16px;
+  border: 1px solid #576c5e;
+  border-radius: 16px;
+  background: #1a3027;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.entry-intro li span {
+  font-size: 28px;
+}
+.entry-intro small {
+  line-height: 1.45;
+}
+.entry-access {
+  display: grid;
+  place-items: center;
+}
+.entry-card {
+  width: min(100%, 420px);
+  padding: 32px;
+  display: grid;
+  gap: 14px;
+}
+.entry-card h2 {
+  font-size: 24px;
+}
+.entry-card p,
+.entry-card label,
+.entry-card footer {
+  font-size: 14px;
+}
+.entry-card .btn {
+  min-height: 48px;
+}
+.entry-card svg {
+  flex: none;
+}
+.email-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.email-divider:before,
+.email-divider:after {
+  content: "";
+  flex: 1;
+  background: var(--line);
+  height: 1px;
+}
+.entry-card form {
+  display: grid;
+  gap: 6px;
+}
+.entry-card form > div {
+  display: flex;
+  gap: 8px;
+}
+.entry-card input {
+  min-width: 0;
+  width: 100%;
+  border-radius: 999px;
+}
+.entry-card footer {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.entry-card footer a {
+  color: var(--brand-text);
+}
+@media (max-width: 780px) {
+  .entry {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .entry-intro {
+    gap: 20px;
+  }
+  .entry-card {
+    width: 100%;
+  }
+  .entry-intro ol {
+    gap: 6px;
+  }
+  .entry-intro li {
+    padding: 10px;
+  }
+}
+.assessment-select {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+.assessment-question {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.assessment-question legend {
+  color: var(--ink);
+  font-weight: 550;
+}
+.case-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.case-list li {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.case-list .btn {
+  white-space: normal;
+  text-align: left;
+}
