@@ -254,7 +254,24 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
           payload: { tab: randomUUID() },
           cookies: { "sb-127-auth-token": existingSession(token) },
         });
-      assert.equal((await resume("test-access")).statusCode, 200);
+      const restored = await resume("test-access");
+      assert.equal(restored.statusCode, 200);
+      const projectLogout = await integrated.inject({
+        method: "POST",
+        url: "/api/logout",
+        payload: {},
+        cookies: {
+          session: restored.cookies.find((item) => item.name === "session")!
+            .value,
+          "sb-127-auth-token": existingSession("test-access"),
+        },
+      });
+      assert.equal(projectLogout.statusCode, 200);
+      assert.equal(
+        projectLogout.cookies.find((item) => item.name === "sb-127-auth-token")
+          ?.value,
+        "",
+      );
       assert.equal((await resume("invalid")).statusCode, 401);
       assert.equal(
         (

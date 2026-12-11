@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import type { DB } from "./db.ts";
 import { beginSession, digest } from "./session.ts";
-import { usesExistingCases } from "./existing.ts";
+import { usesExistingCases, xportalCookieName } from "./existing.ts";
 import { passwordHash } from "./provision.ts";
 
 const start = z.object({
@@ -87,8 +87,9 @@ export function entryRoutes(app: FastifyInstance, db: DB, secure: boolean) {
       if (!usesExistingCases())
         return reply.code(401).send({ error: "Bitte anmelden." });
       const { tab } = z.object({ tab: z.uuid() }).parse(req.body);
-      const authUrl = new URL(process.env.PORTAL_AUTH_URL!);
-      const cookieName = "sb-" + authUrl.hostname.split(".")[0] + "-auth-token";
+      const cookieName = xportalCookieName();
+      if (!cookieName)
+        return reply.code(401).send({ error: "Bitte anmelden." });
       let value = req.cookies[cookieName];
       if (!value) {
         const parts: string[] = [];

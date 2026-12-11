@@ -6,6 +6,12 @@ import type { DB } from "./db.ts";
 import { digest, selectedSession } from "./session.ts";
 
 const backend = () => process.env.PORTAL_CASE_BACKEND;
+export function xportalCookieName() {
+  const url = process.env.PORTAL_AUTH_URL;
+  return url
+    ? "sb-" + new URL(url).hostname.split(".")[0] + "-auth-token"
+    : undefined;
+}
 export function usesExistingCases() {
   return Boolean(backend());
 }
@@ -52,8 +58,9 @@ export function existingCaseRoutes(
   const origin = new URL(
     process.env.PORTAL_ORIGIN || "https://dev.x-portal.eu",
   );
-  const authHost = new URL(process.env.PORTAL_AUTH_URL!).hostname.split(".")[0];
-  const cookiePrefix = "sb-" + authHost + "-auth-token";
+  const configuredCookie = xportalCookieName();
+  if (!configuredCookie) throw new Error("PORTAL_AUTH_URL fehlt.");
+  const cookiePrefix: string = configuredCookie;
 
   async function sessionCookies(req: FastifyRequest) {
     const hash = digest(selectedSession(req));
@@ -165,11 +172,9 @@ export function existingCaseRoutes(
         viewer?: { case_role?: string };
       };
       if (!["senior", "junior", "team"].includes(data.viewer?.case_role ?? ""))
-        return reply
-          .code(403)
-          .send({
-            error: "Dieser Auftrag ist für Sie im Kundenbereich verfügbar.",
-          });
+        return reply.code(403).send({
+          error: "Dieser Auftrag ist für Sie im Kundenbereich verfügbar.",
+        });
     }
     for (const [name] of Object.entries(req.cookies)) {
       if (name === cookiePrefix || name.startsWith(cookiePrefix + "."))
