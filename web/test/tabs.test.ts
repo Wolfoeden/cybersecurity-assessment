@@ -49,11 +49,13 @@ test("one browser, many tabs: migrate old cookies, isolate roles and revoke only
   const old = randomUUID();
   jar["portal_"+old] = first;
   jar["portal_"+customer] = first; // do not overwrite a newer binding
-  for (let i=0; i<96; i++) jar["portal_"+randomUUID()] = randomBytes(32).toString("hex");
+  for (let i=0; i<163; i++) jar["portal_"+randomUUID()] = randomBytes(32).toString("hex");
   jar.portal_login = "unrelated";
   assert.ok(JSON.stringify(jar).length > 8192);
   const cleanup = await request("/");
   assert.equal(cleanup.statusCode, 200);
+  assert.equal(cleanup.cookies.filter(c => !c.value).length, 96);
+  assert.equal((await request("/api/auth/methods")).statusCode, 200);
   assert.equal(Object.keys(jar).filter(k => /^portal_[a-f0-9-]{36}$/.test(k)).length, 0);
   assert.equal(jar.portal_login, "unrelated");
   assert.equal((await request("/api/me", old)).json().role, "senior");

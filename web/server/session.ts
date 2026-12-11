@@ -75,7 +75,10 @@ export async function migrateTabs(db: DB, req: FastifyRequest, reply: FastifyRep
        ON CONFLICT(browser_id,tab_id) DO NOTHING`,
       [browser, JSON.stringify(pairs)],
     );
-  for (const [name] of legacy) reply.clearCookie(name, { path: "/", secure, httpOnly: true });
+  // Bound Set-Cookie response bytes as well. The page, methods and identity
+  // requests drain remaining cookies without making the user clear site data.
+  for (const [name] of legacy.slice(0, 96))
+    reply.clearCookie(name, { path: "/", secure, httpOnly: true });
 }
 
 export async function sessionHash(db: DB, req: FastifyRequest, secure: boolean) {
