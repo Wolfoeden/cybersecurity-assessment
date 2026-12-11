@@ -1,3 +1,4 @@
+import { t } from "./locale";
 import { tabId } from "./api";
 import React, { useRef, useState } from "react";
 import {
@@ -54,11 +55,11 @@ export function Report({
     <>
       <div className="phases">
         {[
-          "Auftrag",
-          "Bestätigung",
-          "Fragen",
-          "Prüfung",
-          "Bericht & Zahlung",
+          t("Auftrag", "Request"),
+          t("Bestätigung", "Confirmation"),
+          t("Fragen", "Questions"),
+          t("Prüfung", "Review"),
+          t("Bericht & Zahlung", "Report & payment"),
         ].map((v) => (
           <span key={v}>{v}</span>
         ))}
@@ -69,16 +70,16 @@ export function Report({
           <small>PDF</small>
         </div>
         <div className="lead">
-          <span className="eyebrow">Nächster Schritt · Sie sind dran</span>
-          <h1>Ihr Bericht ist freigegeben</h1>
+          <span className="eyebrow">{t("Nächster Schritt · Sie sind dran", "Next step · Your turn")}</span>
+          <h1>{t("Ihr Bericht ist freigegeben", "Your report is ready")}</h1>
           <p>
-            Preassessment, Version 1 · {c.senior} ·{" "}
-            {new Date(c.released!).toLocaleDateString("de-DE")}
+            {t("Preassessment, Version 1 ·", "Pre-assessment, version 1 ·")} {c.senior} ·{" "}
+            {new Date(c.released!).toLocaleDateString(t("de-DE", "en-GB"))}
           </p>
           <span className="chip ok">
             {c.chain.delivery
-              ? "Fingerprint auf Preprod bestätigt"
-              : "Freigegebene Berichtsversion"}
+              ? t("Fingerprint auf Preprod bestätigt", "Fingerprint confirmed on Preprod")
+              : t("Freigegebene Berichtsversion", "Approved report version")}
           </span>
         </div>
         <a
@@ -87,24 +88,23 @@ export function Report({
           download
         >
           <Download />
-          Bericht herunterladen
+          {t("Bericht herunterladen", "Download report")}
         </a>
       </section>
       <div className="columns equal">
         <section className="card sheet">
           <h2>
-            <span className="stepno">2</span>Datei prüfen
+            <span className="stepno">2</span>{t("Datei prüfen", "Verify file")}
           </h2>
           <p>
-            Ihr Browser berechnet den Fingerprint der PDF. Die Datei bleibt auf
-            Ihrem Gerät.
+            {t("Ihr Browser berechnet den Fingerprint der PDF. Die Datei bleibt auf Ihrem Gerät.", "Your browser calculates the PDF fingerprint. The file stays on your device.")}
           </p>
           <label className="drop">
             <Upload />
-            PDF zum Prüfen auswählen
+            {t("PDF zum Prüfen auswählen", "Select PDF to verify")}
             <input
               type="file"
-              aria-label="PDF zum Prüfen auswählen"
+              aria-label={t("PDF zum Prüfen auswählen", "Select PDF to verify")}
               accept="application/pdf,.pdf"
               onChange={(e) => {
                 void verify(e.target.files?.[0]);
@@ -122,16 +122,16 @@ export function Report({
                 <h3>
                   {result.status === "match" ? <ShieldCheck /> : <ShieldX />}
                   {result.status === "match"
-                    ? "Stimmt überein"
-                    : "Stimmt nicht überein"}
+                    ? t("Stimmt überein", "Match")
+                    : t("Stimmt nicht überein", "Mismatch")}
                 </h3>
                 <p>
                   {result.name}{" "}
                   {result.status === "match"
-                    ? "entspricht der freigegebenen PDF."
-                    : "weicht von der freigegebenen PDF ab."}
+                    ? t("entspricht der freigegebenen PDF.", "matches the approved PDF.")
+                    : t("weicht von der freigegebenen PDF ab.", "differs from the approved PDF.")}
                 </p>
-                <small>SHA-256 der gewählten Datei</small>
+                <small>{t("SHA-256 der gewählten Datei", "Selected file SHA-256")}</small>
                 <code>{result.hash}</code>
               </div>
             ) : (
@@ -139,34 +139,34 @@ export function Report({
                 {
                   (
                     {
-                      busy: "Datei wird geprüft …",
-                      "too-large": "Die Datei ist größer als 25 MB.",
-                      error: "Datei konnte nicht gelesen werden.",
+                      busy: t("Datei wird geprüft …", "Checking file …"),
+                      "too-large": t("Die Datei ist größer als 25 MB.", "The file exceeds 25 MB."),
+                      error: t("Datei konnte nicht gelesen werden.", "Unable to read the file."),
                     } as Record<string, string>
                   )[result.status]
                 }
               </p>
             )}
           </div>
-          <small>SHA-256 der freigegebenen PDF</small>
+          <small>{t("SHA-256 der freigegebenen PDF", "Approved PDF SHA-256")}</small>
           <code>{c.digest}</code>
         </section>
         <section className="card sheet">
           <h2>
-            <span className="stepno">3</span>Lieferung und Zahlung
+            <span className="stepno">3</span>{t("Lieferung und Zahlung", "Delivery and payment")}
           </h2>
           {(["funding", "delivery", "settlement"] as const).map((stage, i) => (
             <div className="payment" key={stage}>
               <span className={"chip " + (c.chain[stage] ? "ok" : "mute")}>
-                {c.chain[stage] ? "Bestätigt" : "Offen"}
+                {c.chain[stage] ? t("Bestätigt", "Confirmed") : t("Offen", "Open")}
               </span>
               <div>
                 <strong>
                   {
                     [
-                      "Honorar hinterlegt",
-                      "Berichtsfingerprint registriert",
-                      "Honorar ausgezahlt",
+                      t("Honorar hinterlegt", "Fee in escrow"),
+                      t("Berichtsfingerprint registriert", "Report fingerprint registered"),
+                      t("Honorar ausgezahlt", "Fee paid out"),
                     ][i]
                   }
                 </strong>
@@ -184,8 +184,8 @@ export function Report({
           ))}
           <p className="lbl">
             {c.chain.delivery
-              ? "Die bestätigte Lieferung gehört zu diesem Auftrag und seiner Prüfer-Wallet."
-              : "Ein öffentlicher Beleg ist für diese Berichtsversion noch offen."}
+              ? t("Die bestätigte Lieferung gehört zu diesem Auftrag und seiner Prüfer-Wallet.", "The confirmed delivery is linked to this assessment and its assessor’s wallet.")
+              : t("Ein öffentlicher Beleg ist für diese Berichtsversion noch offen.", "There is no public receipt yet for this report version.")}
           </p>
           {customer && (
             <Payment

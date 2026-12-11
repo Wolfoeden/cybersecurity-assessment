@@ -1,10 +1,14 @@
 import PDFDocument from "pdfkit";
 import type { CaseView, Review } from "../shared/model.ts";
+import type { CatalogLanguage } from "../shared/catalogEnglish.ts";
+import { reportText } from "./report-locale.ts";
 export function makeReport(
   c: CaseView,
   reviews: Record<string, Review>,
   released: string,
+  language: CatalogLanguage = "de",
 ): Promise<Buffer> {
+  const { t, label, date } = reportText(language);
   const doc = new PDFDocument({
     size: "A4",
     margin: 52,
@@ -36,50 +40,48 @@ export function makeReport(
   doc.fillColor("#17643b").font("Helvetica-Bold").fontSize(15).text("XPORTAL");
   doc.moveDown().fillColor("#102117").fontSize(28).text("Preassessment");
   body(c.name);
-  title("Prüfumfang");
-  body(c.profile.scope);
-  body(c.profile.version);
+  title(t("Prüfumfang", "Scope"));
+  body(label(c.profile.scope));
+  body(label(c.profile.version));
   body(
     "Version 1 · " +
       c.senior +
       " · " +
-      new Intl.DateTimeFormat("de-DE", {
-        dateStyle: "long",
-        timeZone: "Europe/Berlin",
-      }).format(new Date(released)),
+      date(released),
   );
-  title("Ergebnis");
+  title(t("Ergebnis", "Results"));
   for (const q of c.profile.questions)
-    body(q.topic + " – " + reviews[q.id].rating);
-  title("Offene Punkte und Empfehlungen");
+    body(label(q.topic) + " – " + label(reviews[q.id].rating));
+  title(t("Offene Punkte und Empfehlungen", "Open issues and recommendations"));
   const open = c.profile.questions.filter(
     (q) => reviews[q.id].rating !== "Erfüllt",
   );
   if (!open.length)
     body(
-      "Für den vereinbarten Umfang wurden keine offenen Punkte festgestellt.",
+      t("Für den vereinbarten Umfang wurden keine offenen Punkte festgestellt.",
+        "No open issues were identified within the agreed scope."),
     );
-  for (const q of open) body(q.topic + " – " + reviews[q.id].recommendation);
+  for (const q of open) body(label(q.topic) + " – " + reviews[q.id].recommendation);
   for (const q of c.profile.questions) {
     doc.addPage();
-    title(q.topic);
-    doc.fontSize(18).fillColor("#102117").text(q.title);
+    title(label(q.topic));
+    doc.fontSize(18).fillColor("#102117").text(label(q.title));
     const answer = c.answers[q.id],
       review = reviews[q.id];
-    title("Selbstauskunft");
-    body(answer.choice);
+    title(t("Selbstauskunft", "Self-assessment"));
+    body(label(answer.choice));
     if (answer.note) body(answer.note);
-    title("Fallnachweis");
+    title(t("Fallnachweis", "Case evidence"));
     body(
       answer.evidence
         ? answer.evidence.name + "\n" + answer.evidence.text
-        : "Kein Nachweis eingereicht.",
+        : t("Kein Nachweis eingereicht.", "No evidence submitted."),
     );
-    title("Prüfkriterium");
-    body(q.source + "\n" + q.guidance);
-    title("Feststellung · " + review.rating);
+    title(t("Prüfkriterium", "Assessment criterion"));
+    body(label(q.source) + "\n" + label(q.guidance));
+    title(t("Feststellung · ", "Finding · ") + label(review.rating));
     body(review.finding);
-    title("Empfehlung");
+    title(t("Empfehlung", "Recommendation"));
     body(review.recommendation);
   }
   doc.end();

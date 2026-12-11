@@ -1,17 +1,12 @@
-import { Brand } from "./Brand";
+import { Wordmark } from "./Brand";
+import { WorkspaceHeader, usePreferences, type Role } from "./shell/WorkspaceHeader";
+import { validTab } from "./shell/project-link";
+import { t } from "./locale";
 import { ExistingCases } from "./ExistingCases";
 import { Entry, EntryDetails, Invitation, CustomerScope } from "./Entry";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  ArrowRight,
-  LogOut,
-  Monitor,
-  CircleUserRound,
-  Moon,
-  RefreshCw,
-  Sun,
-} from "lucide-react";
+import { ArrowRight, RefreshCw } from "lucide-react";
 import { Questionnaire } from "./Questionnaire";
 import { Report } from "./Report";
 import { ReviewPanel } from "./Review";
@@ -21,20 +16,27 @@ import "../../docs/design/tokens.css";
 import "../../docs/design/components.css";
 import "../../docs/design/motion.css";
 import "./style.css";
+import "./assessment.css";
 function App() {
   const [user, identity] = useState<Identity | null>(null),
     [c, set] = useState<CaseView | null>(null),
     [cases, list] = useState<{ id: string; name: string }[]>([]);
   const [existingMode, setExistingMode] = useState(false);
-  const [ready, done] = useState(false),
-    [error, fail] = useState(""),
-    [theme, setTheme] = useState(
-      localStorage.getItem("portal-theme") || "system",
-    );
+  const [ready, done] = useState(false), [error, fail] = useState("");
+  const prefs = usePreferences();
+  const [initial] = useState(() => new URLSearchParams(location.search));
+  const workspace = initial.get("bereich") === "c" ? "c" : initial.get("bereich") === "p" ? "p" : undefined;
+  const [area, setArea] = useState<Role>(workspace || (initial.get("zugang") === "kunde" ? "c" : "p"));
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("portal-theme", theme);
-  }, [theme]);
+    document.title = t("Assessments · XPORTAL", "Assessments · XPORTAL");
+  }, [prefs.lang]);
+  async function logout() {
+    try {
+      await api("/api/logout", "POST");
+      newTab();
+      location.replace("/?wechsel=1");
+    } catch (e) { fail(message(e)); }
+  }
   async function open(id: string) {
     const next = await api<CaseView>("/api/cases/" + id);
     set(next);
@@ -44,7 +46,14 @@ function App() {
     const u = await api<Identity>("/api/me");
     setActor(u.id);
     identity(u);
-    if (u.existingCases) return;
+    if (u.existingCases) {
+      // Keep invitations, role links and direct case URLs in assessments.
+      if (!initial.has("fall") && !initial.has("liste") && !initial.has("bereich") &&
+          !initial.has("zugang") && !initial.has("wechsel") && !initial.has("anmeldung")) {
+        location.replace("/projekte?tab=" + encodeURIComponent(tabId()));
+      }
+      return;
+    }
     const found = await api<{ id: string; name: string }[]>("/api/cases");
     list(found);
     const id = new URLSearchParams(location.search).get("fall");
@@ -52,6 +61,15 @@ function App() {
     else if (found.length === 1) await open(found[0].id);
   }
   useEffect(() => {
+    const selected = validTab(initial.get("tab"));
+    if (selected && workspace && initial.has("liste") && !initial.has("from")) {
+      // Reopening a link in another tab must not pick up a different account.
+      sessionStorage.setItem("portal.tab", selected);
+      sessionStorage.setItem("portal.bound", "1");
+      const clean = new URL(location.href);
+      clean.searchParams.delete("tab");
+      history.replaceState(null, "", clean);
+    }
     const config = api<{ existingCases: boolean }>("/api/auth/methods")
       .then((v) => setExistingMode(v.existingCases))
       .catch((e) => fail(message(e)));
@@ -61,6 +79,16 @@ function App() {
     }
     config
       .then(async () => {
+        if (initial.get("from") === "projects") {
+          // A project login may differ from the last assessment login in this browser.
+          newTab();
+          await api("/api/auth/resume", "POST", { tab: tabId() });
+          const next = new URL(location.href);
+          next.searchParams.delete("from");
+          history.replaceState(null, "", next);
+          await init();
+          return;
+        }
         try {
           await init();
         } catch (e) {
@@ -94,79 +122,20 @@ function App() {
     };
   }, [c?.id, c?.status, user?.role]);
   return (
-    <div className="app">
-      <header className="card bar">
-        <Brand />
-        <span className="sep" />
-        <span className="barname">Assessment</span>
-        <span className="spacer" />
+    <div className="xp-shell xp-assessment">
+      <WorkspaceHeader logo={<Wordmark/>} role={area} prefs={prefs} surface="assessments"
+        name={user?.name} tab={user?.existingCases ? tabId() : null}
+        accountOnly={!user?.existingCases} onLogout={logout}/>
+      <main className="xp-content">
         <div id="case-navigation" />
-        <details className="account-menu" onKeyDown={(e) => {
-          if (e.key === "Escape") e.currentTarget.open = false;
-        }} onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
-        }}>
-          <summary aria-label="Profil und Einstellungen" title="Profil und Einstellungen">
-            <CircleUserRound size={20} />
-            <span>{user?.name || "Einstellungen"}</span>
-          </summary>
-          <div className="card account-panel">
-            {user && <strong>{user.name}</strong>}
-            <span className="lbl">Darstellung</span>
-        <div className="themes" aria-label="Darstellung">
-          {[Monitor, Sun, Moon].map((Icon, i) => {
-            const t = ["system", "light", "dark"][i],
-              l = ["Grün", "Hell", "Dunkel"][i];
-            return (
-              <button
-                key={t}
-                title={l}
-                aria-label={l}
-                aria-pressed={theme === t}
-                onClick={() => setTheme(t)}
-              >
-                <Icon size={16} /> {l}
-              </button>
-            );
-          })}
-        </div>
-            {user && <a href="/?wechsel=1" target="_blank" rel="noopener noreferrer">
-              Anderes Konto in neuem Tab öffnen
-            </a>}
-            {user && user.existingCases && <>
-              <a href="/projekte?bereich=profil">Mein Profil</a>
-              <a href="/projekte">Projekte</a>
-            </>}
-            {user && (
-            <button
-              className="btn q"
-              title="Abmelden"
-              aria-label="Abmelden"
-              onClick={async () => {
-                try {
-                  await api("/api/logout", "POST");
-                  newTab();
-                  location.replace("/?wechsel=1");
-                } catch (e) {
-                  fail(message(e));
-                }
-              }}
-            >
-              <LogOut size={16} /> Abmelden
-            </button>
-            )}
-          </div>
-        </details>
-      </header>
-      <main>
         {error && <p role="alert">{error}</p>}
         {!ready ? (
-          <p>Fall wird geladen …</p>
+          <p>{t("Fall wird geladen …", "Loading assessment…")}</p>
         ) : !user &&
           (existingMode ||
             new URLSearchParams(location.search).get("zugang") !==
               "bestand") ? (
-          <Entry />
+          <Entry existingMode={existingMode} />
         ) : !user ? (
           <form
             className="card sheet login"
@@ -186,10 +155,10 @@ function App() {
               }
             }}
           >
-            <span className="eyebrow">Kunden- und Prüferzugang</span>
-            <h1>Anmelden</h1>
+            <span className="eyebrow">{t("Kunden- und Prüferzugang", "Company and assessor access")}</span>
+            <h1>{t("Anmelden", "Sign in")}</h1>
             <label>
-              E-Mail
+              {t("E-Mail", "Email")}
               <input
                 type="email"
                 name="email"
@@ -198,7 +167,7 @@ function App() {
               />
             </label>
             <label>
-              Passwort
+              {t("Passwort", "Password")}
               <input
                 type="password"
                 name="password"
@@ -207,14 +176,14 @@ function App() {
               />
             </label>
             <button className="btn p">
-              Anmelden <ArrowRight />
+              {t("Anmelden", "Sign in")} <ArrowRight />
             </button>
           </form>
         ) : user.existingCases ? (
-          <ExistingCases account={user.id} />
+          <ExistingCases account={user.id} workspace={workspace} onWorkspace={setArea} />
         ) : !c ? (
           <section className="card sheet">
-            <h1>Ihre Fälle</h1>
+            <h1>{t("Ihre Fälle", "Your cases")}</h1>
             {cases.length ? (
               cases.map((v) => (
                 <button
@@ -227,7 +196,7 @@ function App() {
                 </button>
               ))
             ) : user.role === "senior" ? (
-              <p>Legen Sie einen Prüfauftrag über „Kunden einladen“ an.</p>
+              <p>{t("Legen Sie einen Prüfauftrag über „Kunden einladen“ an.", "Select “Invite customers” to create an assessment.")}</p>
             ) : (
               <EntryDetails user={user} />
             )}
@@ -242,7 +211,7 @@ function App() {
                   history.replaceState(null, "", "/");
                 }}
               >
-                Alle Fälle
+                {t("Alle Fälle", "All cases")}
               </button>
             )}
             {c.status === "released" ? (
@@ -257,16 +226,15 @@ function App() {
               c.chain.customerKey &&
               !c.chain.funding ? (
               <section className="card sheet">
-                <h1>Einzahlung ausstehend</h1>
+                <h1>{t("Einzahlung ausstehend", "Awaiting payment")}</h1>
                 <p>
-                  Sobald die vereinbarten 5 tADA auf Preprod bestätigt sind,
-                  öffnet sich der Fragebogen.
+                  {t("Sobald die vereinbarten 5 tADA auf Preprod bestätigt sind, öffnet sich der Fragebogen.", "The questionnaire opens once the agreed 5 tADA are confirmed on Preprod.")}
                 </p>
                 <button
                   className="btn"
                   onClick={() => open(c.id).catch((e) => fail(message(e)))}
                 >
-                  Stand aktualisieren
+                  {t("Stand aktualisieren", "Refresh")}
                 </button>
               </section>
             ) : user.role === "customer" && c.status === "draft" ? (
@@ -278,21 +246,21 @@ function App() {
                 <span className="eyebrow">{c.name}</span>
                 <h1>
                   {c.status === "submitted"
-                    ? "Antworten eingereicht"
-                    : "Wartet auf den Kunden"}
+                    ? t("Antworten eingereicht", "Answers submitted")
+                    : t("Wartet auf den Kunden", "Waiting for the customer")}
                 </h1>
                 <p>
                   {c.status === "submitted"
                     ? c.senior +
-                      " prüft Ihre Angaben. Nach der Freigabe können Sie hier den Bericht herunterladen."
-                    : "Sobald der Kunde den Fragebogen einreicht, können Sie die Antworten bewerten."}
+                      t(" prüft Ihre Angaben. Nach der Freigabe können Sie hier den Bericht herunterladen.", " is reviewing your answers. You can download the report here once it is released.")
+                    : t("Sobald der Kunde den Fragebogen einreicht, können Sie die Antworten bewerten.", "You can review the responses as soon as the customer submits the questionnaire.")}
                 </p>
                 <button
                   className="btn"
                   onClick={() => open(c.id).catch((e) => fail(message(e)))}
                 >
                   <RefreshCw />
-                  Stand aktualisieren
+                  {t("Stand aktualisieren", "Refresh")}
                 </button>
               </section>
             )}

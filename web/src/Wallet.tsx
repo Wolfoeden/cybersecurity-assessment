@@ -1,3 +1,5 @@
+import { t } from "./locale";
+import { apiError } from "./api";
 import React from "react";
 import { Wallet } from "lucide-react";
 
@@ -30,18 +32,18 @@ export async function signAndSend(
 ) {
   const entry = wallets().find(([k]) => k === (key || wallets()[0]?.[0]));
   if (!entry)
-    throw Error("Bitte eine Cardano-Wallet für Preprod im Browser öffnen.");
+    throw Error(t("Bitte eine Cardano-Wallet für Preprod im Browser öffnen.", "Open a Cardano Preprod wallet in your browser."));
   const w = await entry[1].enable();
   if ((await w.getNetworkId()) !== 0)
-    throw Error("Bitte in der Wallet Cardano Preprod wählen.");
+    throw Error(t("Bitte in der Wallet Cardano Preprod wählen.", "Select Cardano Preprod in your wallet."));
   const p = await plan(await w.getChangeAddress());
   const signed =
     p.signed ?? (await witness(p.hash, await w.signTx(p.unsigned, true))).signed;
   const submitted = await w.submitTx(signed).catch(() => {
-    throw Error("Die Wallet hat die Übermittlung nicht bestätigt. Bitte prüfen Sie zuerst den Transaktionsstatus, bevor Sie erneut signieren.");
+    throw Error(t("Die Wallet hat die Übermittlung nicht bestätigt. Bitte prüfen Sie zuerst den Transaktionsstatus, bevor Sie erneut signieren.", "The wallet did not confirm submission. Check the transaction status before signing again."));
   });
   if (submitted.toLowerCase() !== p.hash.toLowerCase())
-    throw Error("Die Wallet hat eine andere Transaktion gemeldet. Bitte den Status prüfen.");
+    throw Error(t("Die Wallet hat eine andere Transaktion gemeldet. Bitte den Status prüfen.", "The wallet reported a different transaction. Check the status."));
   return p.hash;
 }
 
@@ -56,8 +58,7 @@ export function WalletPick({
   if (!list.length)
     return (
       <p className="lbl note">
-        Keine Cardano-Wallet gefunden. Bitte eine Preprod-Wallet wie Lace oder
-        Eternl im Browser öffnen und die Seite neu laden.
+        {t("Keine Cardano-Wallet gefunden. Bitte eine Preprod-Wallet wie Lace oder Eternl im Browser öffnen und die Seite neu laden.", "No Cardano wallet found. Open a Preprod wallet such as Lace or Eternl in your browser and reload this page.")}
       </p>
     );
   if (list.length === 1)
@@ -66,7 +67,7 @@ export function WalletPick({
         <Wallet size={18} />
         <span>
           <strong>Wallet {list[0][1].name || list[0][0]}</strong>
-          <small>Die Wallet zeigt Betrag und Gebühr vor dem Signieren.</small>
+          <small>{t("Die Wallet zeigt Betrag und Gebühr vor dem Signieren.", "Your wallet shows the amount and fee before you sign.")}</small>
         </span>
       </div>
     );
@@ -92,11 +93,11 @@ export async function download(url: string, headers: Record<string, string>) {
   const r = await fetch(url, { headers });
   if (!r.ok) {
     const data = await r.json().catch(() => null);
-    throw Error(data?.error || "Download fehlgeschlagen.");
+    throw Error(data?.error ? await apiError(data.error) : t("Download fehlgeschlagen.", "Download failed."));
   }
   const name =
     /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "")?.[1] ||
-    "Pruefbericht.pdf";
+    t("Pruefbericht.pdf", "Assessment-report.pdf");
   const href = URL.createObjectURL(await r.blob());
   const a = Object.assign(document.createElement("a"), { href, download: name });
   document.body.append(a);

@@ -1,3 +1,7 @@
+import { catalog } from "./catalog";
+import { ReportFinding } from "./ReportFinding";
+import { caseText } from "./caseText";
+import { t } from "./locale";
 import React, { useState } from "react";
 import { api, message } from "./api";
 import type { CaseRecord, CaseResult } from "./caseTypes";
@@ -11,7 +15,7 @@ export function AssessorReport({ result, endpoint, update, review }: {
   const c = result.case, step = c.process?.step, senior = result.viewer.case_role === "senior";
   const prefix = "/cases/" + c.id + "/";
   const [preview, show] = useState<Preview | null>(null);
-  const [note, setNote] = useState("Bitte prüfen Sie die Sachverhalte im Bericht und teilen Sie uns etwaige Korrekturen mit.");
+  const [note, setNote] = useState(() => t("Bitte prüfen Sie die Sachverhalte im Bericht und teilen Sie uns etwaige Korrekturen mit.", "Please check the facts in the report and let us know if any corrections are needed."));
   const [correction, record] = useState("");
   const [busy, lock] = useState(false), [error, fail] = useState("");
   const valid = (c.criteria || []).filter(k => {
@@ -39,27 +43,30 @@ export function AssessorReport({ result, endpoint, update, review }: {
       path: "process/send-draft", payload: { message: note }, expected_revision: revision,
     }));
   }
-  return <section className="card sheet assessor-detail"><h2>{released ? "Prüfbericht" : active ? "Kundenvorschau" : "Berichtsentwurf"}</h2>
-    {c.scope && <p><strong>Prüfumfang</strong><br />{c.scope}</p>}
-    {!findings.length && <p>Sobald die Fragen eines Themas bewertet sind, erscheinen dessen Feststellungen hier.</p>}
-    {findings.map(f => <details key={f.criterion_id} open={active ? true : undefined}><summary>{f.title} · {("fulfillment" in f && f.fulfillment) || "Bewertet"}</summary><p className="prose">{f.finding}</p><p className="prose">{f.rationale}</p></details>)}
-    {pending.length > 0 && !released && <p>Noch offen · {pending.map(k => k.title).join(", ")}</p>}
-    {step === "faktenpruefung" && <p>Der Kunde prüft den Berichtsentwurf.</p>}
-    {step === "ueberarbeitung" && feedback && <section><h3>Rückmeldung des Kunden</h3>
-      <p>{feedback.message || (feedback.confirmed ? "Sachverhalte bestätigt." : "")}</p>
+  return <section className="card sheet assessor-detail"><h2>{released ? t("Prüfbericht", "Assessment report") : active ? t("Kundenvorschau", "Customer preview") : t("Berichtsentwurf", "Draft report")}</h2>
+    {c.scope && <p><strong>{t("Prüfumfang", "Scope")}</strong><br />{c.scope}</p>}
+    {!findings.length && <p>{t("Sobald die Fragen eines Themas bewertet sind, erscheinen dessen Feststellungen hier.", "Findings appear here once all questions in a topic have been reviewed.")}</p>}
+    {findings.map(f => <details key={f.criterion_id} open={active ? true : undefined}>
+      <summary>{catalog(f.title)} · {caseText(f.fulfillment) || t("Bewertet", "Reviewed")}</summary>
+      <ReportFinding review={f} />
+    </details>)}
+    {pending.length > 0 && !released && <p>{t("Noch offen ·", "Pending ·")} {pending.map(k => catalog(k.title)).join(", ")}</p>}
+    {step === "faktenpruefung" && <p>{t("Der Kunde prüft den Berichtsentwurf.", "The customer is checking the draft report.")}</p>}
+    {step === "ueberarbeitung" && feedback && <section><h3>{t("Rückmeldung des Kunden", "Customer feedback")}</h3>
+      <p>{feedback.message || (feedback.confirmed ? t("Sachverhalte bestätigt.", "Facts confirmed.") : "")}</p>
       {feedback.corrections?.map((f,i) => <p key={i}><strong>{f.title}</strong><br />{f.proposed}</p>)}</section>}
-    {["erhebung", "bewertung", "ueberarbeitung"].includes(step || "") && <button className="btn q" onClick={review}>Bewertungen öffnen</button>}
+    {["erhebung", "bewertung", "ueberarbeitung"].includes(step || "") && <button className="btn q" onClick={review}>{t("Bewertungen öffnen", "Open reviews")}</button>}
     {senior && ["erhebung", "bewertung"].includes(step || "") && findings.length > 0 && <div className="form">
-      <label>Nachricht zur Faktenprüfung<textarea maxLength={2000} value={note} onChange={e => { setNote(e.target.value); show(null); }} /></label>
+      <label>{t("Nachricht zur Faktenprüfung", "Fact-check message")}<textarea maxLength={2000} value={note} onChange={e => { setNote(e.target.value); show(null); }} /></label>
       {active ? <button className="btn p" disabled={busy} onClick={() => void run(async () => {
         update(await api<CaseResult>(endpoint(prefix + "process/send-draft"), "POST", { message: note, expected_revision: active.revision, preview_token: active.preview_token }));
         show(null);
-      })}>Zur Faktenprüfung senden</button> : <button className="btn p" disabled={busy || note.trim().length < 8} onClick={() => void run(generate)}>Berichtsentwurf erstellen</button>}
+      })}>{t("Zur Faktenprüfung senden", "Send for fact-checking")}</button> : <button className="btn p" disabled={busy || note.trim().length < 8} onClick={() => void run(generate)}>{t("Berichtsentwurf erstellen", "Create draft report")}</button>}
     </div>}
-    {senior && step === "ueberarbeitung" && <div className="form"><label>Wie wurde die Rückmeldung berücksichtigt?<textarea value={correction} maxLength={2000} onChange={e => record(e.target.value)} /></label>
+    {senior && step === "ueberarbeitung" && <div className="form"><label>{t("Wie wurde die Rückmeldung berücksichtigt?", "How did you address the feedback?")}<textarea value={correction} maxLength={2000} onChange={e => record(e.target.value)} /></label>
       <button className="btn p" disabled={busy || !valid.length || correction.trim().length < 8} onClick={() => void run(async () => {
         update(await api<CaseResult>(endpoint(prefix + "process/submit-senior"), "POST", { expected_revision: c.revision, message: correction }));
-      })}>Bericht zur Freigabe vorbereiten</button></div>}
+      })}>{t("Bericht zur Freigabe vorbereiten", "Prepare report for approval")}</button></div>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }

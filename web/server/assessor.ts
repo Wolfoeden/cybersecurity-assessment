@@ -5,6 +5,7 @@ import { planAnchor } from "../../off-chain/dist/index.js";
 import type { DB } from "./db.ts";
 import { caseIdSchema, feeConfig, feePaid, fresh, RETRY } from "./fee.ts";
 import { reportPdf, type ReleasedReport } from "./report-pdf.ts";
+import { reportLanguage } from "./report-locale.ts";
 import { addWitness, expiredUnconfirmed, onChain, preprodAddress, problem } from "./wallet.ts";
 
 /** A call to the XPORTAL case API with the signed-in user's session. GET without body. */
@@ -174,13 +175,14 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     if (prior?.signed && prior.report_id !== report.id)
       throw problem("Der signierte Bericht gehört zu einer anderen Version.");
     if (!prior || (prior.report_id !== report.id && !prior.signed)) {
-      const pdf = await reportPdf(c.id, report);
+      const pdf = await reportPdf(c.id, report, reportLanguage(req));
       const fingerprint = createHash("sha256").update(pdf).digest("hex");
       await db.rows(
         `INSERT INTO portal_report(case_id,report_id,pdf,fingerprint) VALUES($1,$2,$3,$4)
          ON CONFLICT(case_id) DO UPDATE SET report_id=EXCLUDED.report_id,pdf=EXCLUDED.pdf,
            fingerprint=EXCLUDED.fingerprint,signer=NULL,hash=NULL,unsigned=NULL
-         WHERE portal_report.signed IS NULL`,
+         WHERE portal_report.signed IS NULL
+           AND portal_report.report_id IS DISTINCT FROM EXCLUDED.report_id`,
         [c.id, report.id, pdf, fingerprint],
       );
     }

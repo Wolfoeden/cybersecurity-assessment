@@ -1,3 +1,8 @@
+import { catalog } from "./catalog";
+import { ReportFinding } from "./ReportFinding";
+import { AssessmentHeading, AssessmentList } from "./AssessmentList";
+import { caseText } from "./caseText";
+import { t } from "./locale";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -8,6 +13,8 @@ import {
   FileText,
   MessageSquare,
   Paperclip,
+  Plus,
+  X,
   UserRound,
   Wallet,
 } from "lucide-react";
@@ -43,8 +50,10 @@ const AHEAD = [
   "Bericht erhalten und zur Kenntnis nehmen",
 ];
 const CHOICES = ["Ja", "Teilweise", "Nein", "Unbekannt", "Nicht anwendbar"];
-const PILOT_NOTE =
-  "Ihre Angaben und Nachweise werden verschlüsselt gespeichert. Die fachliche Freigabe erteilt der zuständige Senior. Die Kenntnisnahme wird in der Prüfspur protokolliert.";
+const pilotNote = () => t(
+  "Ihre Angaben und Nachweise werden verschlüsselt gespeichert. Die fachliche Freigabe erteilt der zuständige Senior. Die Kenntnisnahme wird in der Prüfspur protokolliert.",
+  "Your details and evidence are encrypted in storage. The assigned Senior Assessor gives final approval. Your acknowledgement is recorded in the audit trail.",
+);
 
 type Body = Record<string, unknown> | FormData;
 type Send = (suffix: string, body?: Body) => Promise<CaseResult>;
@@ -115,38 +124,38 @@ function banner(step: Step, c: CaseRecord) {
   const [who = "", what = ""] = (c.process?.waiting_for || "").split(" · ");
   const yours = (text: string) => ({
     mine: true,
-    label: "Nächster Schritt · Sie sind dran",
+    label: t("Nächster Schritt · Sie sind dran", "Next step · Your turn"),
     text,
   });
   if (step === "participants")
-    return yours("Ansprechperson für die Prüfung benennen");
-  if (step === "input") return { mine: false, label: "Beim Prüfteam", text: "Ihr Prüfer bereitet den Fragebogen vor" };
-  if (step === "scope") return yours(c.questionnaire_prepared ? "Angaben bestätigen und Fragebogen starten" : "Angebot mit Prüfumfang annehmen");
+    return yours(t("Ansprechperson für die Prüfung benennen", "Add a contact for this assessment"));
+  if (step === "input") return { mine: false, label: t("Beim Prüfteam", "With the assessment team"), text: t("Ihr Prüfer bereitet den Fragebogen vor", "Your assessor is preparing the questionnaire") };
+  if (step === "scope") return yours(c.questionnaire_prepared ? t("Angaben bestätigen und Fragebogen starten", "Confirm your details and start the questionnaire") : t("Angebot mit Prüfumfang annehmen", "Accept the offer and scope"));
   if (step === "work") {
     const items = openWork(c);
-    if (items.length > 1) return yours(items.length + " Anfragen des Prüfteams bearbeiten");
-    return yours(items[0].type === "evidence_request" ? "Angeforderten Nachweis einreichen" : "Rückfrage des Prüfteams beantworten");
+    if (items.length > 1) return yours(items.length + t(" Anfragen des Prüfteams bearbeiten", " requests from the assessment team"));
+    return yours(items[0].type === "evidence_request" ? t("Angeforderten Nachweis einreichen", "Submit the requested evidence") : t("Rückfrage des Prüfteams beantworten", "Answer the assessment team’s question"));
   }
   if (step === "facts")
-    return yours("Feststellungen auf sachliche Richtigkeit prüfen");
+    return yours(t("Feststellungen auf sachliche Richtigkeit prüfen", "Check the findings for factual accuracy"));
   if (step === "report" && c.process?.step === "bericht_uebermittelt")
-    return yours("Bericht lesen und als PDF herunterladen");
+    return yours(t("Bericht lesen und als PDF herunterladen", "Read the report and download the PDF"));
   if (step === "report")
     return {
       mine: false,
-      label: "Abgeschlossen",
-      text: "Ihr Bericht liegt vor",
+      label: t("Abgeschlossen", "Completed"),
+      text: t("Ihr Bericht liegt vor", "Your report is ready"),
     };
   if (step === "stopped")
-    return { mine: false, label: "Gestoppt", text: "Der Auftrag ruht" };
-  if (who === "Wartet auf Kunde") return yours(what);
+    return { mine: false, label: t("Gestoppt", "Stopped"), text: t("Der Auftrag ruht", "Assessment on hold") };
+  if (who === "Wartet auf Kunde") return yours(catalog(what));
   return {
     mine: false,
     label:
       who === "Wartet auf Administration"
-        ? "Im Moment bei XPORTAL"
-        : "Im Moment beim Prüfteam",
-    text: what || c.process?.label || "Ihr Auftrag wird bearbeitet",
+        ? t("Im Moment bei XPORTAL", "With XPORTAL")
+        : t("Im Moment beim Prüfteam", "With the assessment team"),
+    text: catalog(what || c.process?.label) || t("Ihr Auftrag wird bearbeitet", "Your assessment is in progress"),
   };
 }
 
@@ -186,7 +195,7 @@ export function CustomerCase({
         if (fresh.case.revision > latest.current.case.revision) {
           latest.current = fresh;
           setResult(fresh);
-          throw new Error("Der Fall wurde zwischenzeitlich bearbeitet. Bitte prüfen Sie den aktuellen Stand und wiederholen Sie Ihre Aktion.");
+          throw new Error(t("Der Fall wurde zwischenzeitlich bearbeitet. Bitte prüfen Sie den aktuellen Stand und wiederholen Sie Ihre Aktion.", "This case has changed. Review the latest version and try again."));
         }
       }
       throw e;
@@ -251,7 +260,7 @@ export function CustomerCase({
       {error && <p role="alert">{error}</p>}
       {notice && (
         <p role="status" className="saved">
-          <Check size={16} /> {notice}
+          <Check size={16} /> {caseText(notice)}
         </p>
       )}
     </>
@@ -261,29 +270,29 @@ export function CustomerCase({
       <div className="pagehead">
         <div>
           <span className="lbl">
-            Prüfauftrag · <span className="mono">{c.id}</span>
+            {t("Prüfauftrag ·", "Assessment ·")} <span className="mono">{c.id}</span>
           </span>
-          <h1>{c.client || c.name || "Ihr Prüfauftrag"}</h1>
+          <h1>{c.client || c.name || t("Ihr Prüfauftrag", "Your assessment")}</h1>
           <div className="pillrow">
             {c.product && <span className="chip mute">{c.product}</span>}
-            {senior && <span className="chip mute">Prüfer {senior}</span>}
+            {senior && <span className="chip mute">{t("Prüfer", "Assessor")} {senior}</span>}
           </div>
         </div>
         {step === "scope" && !asking && (
           <button className="btn" onClick={() => ask(true)}>
-            <MessageSquare /> Rückfrage zum Umfang
+            <MessageSquare /> {t("Rückfrage zum Umfang", "Ask about the scope")}
           </button>
         )}
       </div>
-      <ol className="phasebar" aria-label="Ablauf">
+      <ol className="phasebar" aria-label={t("Ablauf", "Progress")}>
         {PHASES.map((p, i) => (
           <li
-            key={p}
+            key={caseText(p)}
             className={i < phase ? "done" : i === phase ? "now" : ""}
             aria-current={i === phase ? "step" : undefined}
           >
             <i />
-            <span>{p}</span>
+            <span>{caseText(p)}</span>
           </li>
         ))}
       </ol>
@@ -337,9 +346,9 @@ export function CustomerCase({
           ) : step === "facts" ? (
             <Facts c={c} />
           ) : step === "input" ? (
-            <section className="card sheet stage"><h2>Ihre Anfrage ist eingegangen</h2>
-              <p>Ihr Prüfer hat Ihre Angaben. Sobald der Fragebogen bereitsteht, können Sie hier beginnen.</p>
-              <details><summary>Angaben ansehen oder ergänzen</summary><Input
+            <section className="card sheet stage"><h2>{t("Ihre Anfrage ist eingegangen", "We received your request")}</h2>
+              <p>{t("Ihr Prüfer hat Ihre Angaben. Sobald der Fragebogen bereitsteht, können Sie hier beginnen.", "Your assessor has your details. You can start here once the questionnaire is ready.")}</p>
+              <details><summary>{t("Angaben ansehen oder ergänzen", "View or add details")}</summary><Input
               c={c}
               acked={acked}
               busy={busy}
@@ -394,21 +403,21 @@ export function CustomerCase({
 function Ahead({ phase, senior }: { phase: number; senior: string }) {
   return (
     <>
-      <h2>So geht es weiter</h2>
+      <h2>{t("So geht es weiter", "What happens next")}</h2>
       <ol className="ahead">
         {PHASES.map((p, i) => (
-          <li key={p} className={i < phase ? "done" : i === phase ? "now" : ""}>
+          <li key={caseText(p)} className={i < phase ? "done" : i === phase ? "now" : ""}>
             <span className="n">{i < phase ? <Check /> : i + 1}</span>
             <span>
-              <strong>{p}</strong>
-              <small>{AHEAD[i]}</small>
+              <strong>{caseText(p)}</strong>
+              <small>{caseText(AHEAD[i])}</small>
             </span>
           </li>
         ))}
       </ol>
       {senior && (
         <p className="lbl foot">
-          <UserRound size={14} /> Ihr Prüfer: {senior}
+          <UserRound size={14} /> {t("Ihr Prüfer:", "Your assessor ·")} {senior}
         </p>
       )}
     </>
@@ -430,8 +439,8 @@ function Consent({
         onChange={(e) => set(e.target.checked)}
       />
       <span>
-        <strong>Hinweise zur Pilotphase gelesen</strong>
-        <small>{PILOT_NOTE}</small>
+        <strong>{t("Hinweise zur Pilotphase gelesen", "I have read the pilot information")}</strong>
+        <small>{pilotNote()}</small>
       </span>
     </label>
   );
@@ -445,11 +454,11 @@ function ContactFields({ s }: { s: Participant }) {
             <input name="name" required maxLength={120} defaultValue={s.name} />
           </label>
           <label>
-            Aufgabe im Unternehmen
+            {t("Aufgabe im Unternehmen", "Role in the company")}
             <input name="role" required maxLength={120} defaultValue={s.role} />
           </label>
           <label>
-            E-Mail
+            {t("E-Mail", "Email")}
             <input
               name="email"
               type="email"
@@ -459,7 +468,7 @@ function ContactFields({ s }: { s: Participant }) {
             />
           </label>
           <label>
-            Telefonnummer
+            {t("Telefonnummer", "Phone number")}
             <input
               name="phone"
               type="tel"
@@ -487,9 +496,9 @@ function Participants({
   const s: Participant = c.participant_suggestions?.[0] ?? {};
   return (
     <section className="card sheet stage">
-      <h2>Ansprechperson benennen</h2>
+      <h2>{t("Ansprechperson benennen", "Add a contact")}</h2>
       <p className="muted">
-        Wer beantwortet die Fragen und ist für Rückfragen erreichbar?
+        {t("Wer beantwortet die Fragen und ist für Rückfragen erreichbar?", "Who will answer the questions and handle follow-ups?")}
       </p>
       <form
         className="form"
@@ -509,7 +518,7 @@ function Participants({
         <ContactFields s={s} />
         <div className="actions">
           <button className="btn p" disabled={busy}>
-            Ansprechperson bestätigen <ArrowRight />
+            {t("Ansprechperson bestätigen", "Confirm contact")} <ArrowRight />
           </button>
         </div>
       </form>
@@ -521,22 +530,22 @@ function ScopeView({ c, confirmed }: { c: CaseRecord; confirmed?: boolean }) {
   return (
     <section className="card sheet stage">
       <div className="sech">
-        <h2>Ihr Prüfumfang</h2>
+        <h2>{t("Ihr Prüfumfang", "Your assessment scope")}</h2>
         {confirmed ? (
-          <span className="chip ok">Bestätigt</span>
+          <span className="chip ok">{t("Bestätigt", "Confirmed")}</span>
         ) : (
-          <span className="lbl">Bitte vollständig lesen</span>
+          <span className="lbl">{t("Bitte vollständig lesen", "Please read in full")}</span>
         )}
       </div>
       {c.objective && (
         <div className="block">
-          <span className="lbl">Ziel der Prüfung</span>
+          <span className="lbl">{t("Ziel der Prüfung", "Assessment objective")}</span>
           <p className="prose">{c.objective}</p>
         </div>
       )}
       <div className="block">
-        <span className="lbl">Umfang</span>
-        <p className="prose">{c.scope || "Noch nicht beschrieben."}</p>
+        <span className="lbl">{t("Umfang", "Scope")}</span>
+        <p className="prose">{c.scope || t("Noch nicht beschrieben.", "No description yet.")}</p>
       </div>
       <div className="tiles">
         <div className="tile">
@@ -544,9 +553,9 @@ function ScopeView({ c, confirmed }: { c: CaseRecord; confirmed?: boolean }) {
             <CircleSlash />
           </span>
           <span>
-            <span className="lbl">Nicht im Umfang</span>
+            <span className="lbl">{t("Nicht im Umfang", "Out of scope")}</span>
             <span className="prose">
-              {c.exclusions || "Keine Ausschlüsse angegeben"}
+              {c.exclusions || t("Keine Ausschlüsse angegeben", "No exclusions specified")}
             </span>
           </span>
         </div>
@@ -555,8 +564,8 @@ function ScopeView({ c, confirmed }: { c: CaseRecord; confirmed?: boolean }) {
             <FileText />
           </span>
           <span>
-            <span className="lbl">Ergebnis</span>
-            <span>Prüfbericht, vom Senior freigegeben</span>
+            <span className="lbl">{t("Ergebnis", "Deliverable")}</span>
+            <span>{t("Prüfbericht, vom Senior freigegeben", "Assessment report approved by the Senior Assessor")}</span>
           </span>
         </div>
       </div>
@@ -584,19 +593,18 @@ function ScopeConfirm({
   return (
     <>
       <div className="sech">
-        <h2>{c.questionnaire_prepared ? "Ihre Angaben bestätigen" : "Angebot"}</h2>
-        <span className="lbl">von {senior || "Ihrem Prüfer"}</span>
+        <h2>{c.questionnaire_prepared ? t("Ihre Angaben bestätigen", "Confirm your details") : t("Angebot", "Offer")}</h2>
+        <span className="lbl">{t("von", "from")} {senior || t("Ihrem Prüfer", "your assessor")}</span>
       </div>
       {c.scope_sent_message && <p className="prose">{c.scope_sent_message}</p>}
       {fee?.enabled && (
         <>
           <div className="amount">
-            <span className="num">{fee.ada.toLocaleString("de-DE")}</span>
+            <span className="num">{fee.ada.toLocaleString(t("de-DE", "en-GB"))}</span>
             <span className="muted">tADA</span>
           </div>
           <p className="muted">
-            Zu überweisen beim Download des Prüfberichts. Bis dahin zahlen Sie
-            nichts.
+            {t("Zu überweisen beim Download des Prüfberichts. Bis dahin zahlen Sie nichts.", "Pay when you download the assessment report. No payment is due before then.")}
           </p>
         </>
       )}
@@ -604,7 +612,7 @@ function ScopeConfirm({
         event.preventDefault();
         confirm(c.process?.step === "beteiligte" ? Object.fromEntries(new FormData(event.currentTarget)) : undefined);
       }}>
-      {c.process?.step === "beteiligte" && <fieldset><legend>Ansprechperson</legend>
+      {c.process?.step === "beteiligte" && <fieldset><legend>{t("Ansprechperson", "Contact")}</legend>
         <ContactFields s={c.participant_suggestions?.[0] ?? {}} /></fieldset>}
       <div className="checks">
         {!acked && <Consent checked={consent} set={setConsent} />}
@@ -615,11 +623,11 @@ function ScopeConfirm({
             onChange={(e) => setOk(e.target.checked)}
           />
           <span>
-            <strong>{c.questionnaire_prepared ? "Meine Angaben und die beschriebenen Grenzen stimmen" : "Umfang und Ausschlüsse gelesen"}</strong>
+            <strong>{c.questionnaire_prepared ? t("Meine Angaben und die beschriebenen Grenzen stimmen", "My details and the stated scope are correct") : t("Umfang und Ausschlüsse gelesen", "I have read the scope and exclusions")}</strong>
             <small>
               {c.scope_version
-                ? "Fassung " + c.scope_version
-                : "Aktuelle Fassung"}
+                ? t("Fassung ", "Version ") + c.scope_version
+                : t("Aktuelle Fassung", "Current version")}
             </small>
           </span>
         </label>
@@ -629,9 +637,9 @@ function ScopeConfirm({
         disabled={busy || !ok || !consent || (c.questionnaire_prepared && !fee)}
         type="submit"
       >
-        {c.questionnaire_prepared ? "Angaben bestätigen und starten" : "Angebot annehmen"} <ArrowRight />
+        {c.questionnaire_prepared ? t("Angaben bestätigen und starten", "Confirm details and start") : t("Angebot annehmen", "Accept offer")} <ArrowRight />
       </button></form>
-      <p className="lbl note">{c.questionnaire_prepared && !fee ? "Honorar wird geladen …" : "Danach beantworten Sie die Fragen."}</p>
+      <p className="lbl note">{c.questionnaire_prepared && !fee ? t("Honorar wird geladen …", "Loading fee …") : t("Danach beantworten Sie die Fragen.", "You can then answer the questions.")}</p>
     </>
   );
 }
@@ -672,9 +680,9 @@ function ScopeQuestion({
     [consent, setConsent] = useState(acked);
   return (
     <section className="card sheet stage">
-      <h2>Rückfrage zum Umfang</h2>
+      <h2>{t("Rückfrage zum Umfang", "Ask about the scope")}</h2>
       <p className="muted">
-        Was soll Ihr Prüfer am Umfang ändern oder erklären?
+        {t("Was soll Ihr Prüfer am Umfang ändern oder erklären?", "What would you like your assessor to change or clarify about the scope?")}
       </p>
       <textarea
         rows={8}
@@ -682,19 +690,19 @@ function ScopeQuestion({
         minLength={10}
         maxLength={2000}
         onChange={(e) => set(e.target.value)}
-        aria-label="Rückfrage zum Umfang"
+        aria-label={t("Rückfrage zum Umfang", "Ask about the scope")}
       />
       {!acked && <Consent checked={consent} set={setConsent} />}
       <div className="actions split">
         <button className="btn" disabled={busy} onClick={cancel}>
-          Abbrechen
+          {t("Abbrechen", "Cancel")}
         </button>
         <button
           className="btn p"
           disabled={busy || !consent || text.trim().length < 10}
           onClick={() => submit(text.trim())}
         >
-          Rückfrage senden <ArrowRight />
+          {t("Rückfrage senden", "Send question")} <ArrowRight />
         </button>
       </div>
     </section>
@@ -720,9 +728,9 @@ function Input({
   const [consent, setConsent] = useState(acked);
   return (
     <section className="card sheet stage">
-      <h2>Angaben zum Auftrag</h2>
+      <h2>{t("Angaben zum Auftrag", "Assessment details")}</h2>
       <p className="muted">
-        Freiwillig. Damit kann Ihr Prüfer den Umfang genauer entwerfen.
+        {t("Freiwillig. Damit kann Ihr Prüfer den Umfang genauer entwerfen.", "Optional. These details help your assessor define the scope.")}
       </p>
       <form
         className="form"
@@ -736,11 +744,11 @@ function Input({
         }}
       >
         <label>
-          Unternehmen
+          {t("Unternehmen", "Company")}
           <input name="client" defaultValue={f.client ?? c.client} maxLength={160} />
         </label>
         <label>
-          Was soll die Prüfung klären?
+          {t("Was soll die Prüfung klären?", "What should the assessment clarify?")}
           <textarea
             name="objective"
             rows={4}
@@ -749,7 +757,7 @@ function Input({
           />
         </label>
         <label>
-          Beschreibung des Unternehmens
+          {t("Beschreibung des Unternehmens", "Company description")}
           <textarea
             name="company_description"
             rows={4}
@@ -760,7 +768,7 @@ function Input({
         {!acked && <Consent checked={consent} set={setConsent} />}
         <div className="actions">
           <button className="btn p" disabled={busy || !consent}>
-            Angaben speichern
+            {t("Angaben speichern", "Save details")}
           </button>
         </div>
       </form>
@@ -784,22 +792,22 @@ function WorkStep({
   return (
     <section className="card sheet stage">
       <div className="pillrow">
-        <span className="chip mute">Anfrage 1 von {items.length}</span>
+        <span className="chip mute">{t("Anfrage 1 von", "Request 1 of")} {items.length}</span>
         <span className="chip mute mono">
           {w.question_id || w.criterion_id}
         </span>
       </div>
-      <h1 className="question">{w.title}</h1>
-      {w.question_text && <p><strong>Zur Frage</strong><br />{w.question_text}</p>}
+      <h1 className="question">{caseText(w.title)}</h1>
+      {w.question_text && <p><strong>{t("Zur Frage", "Go to question")}</strong><br />{catalog(w.question_text)}</p>}
       {w.description && <p className="prose">{w.description}</p>}
       {w.assessor_reply && w.assessor_reply !== "Zur Bearbeitung veröffentlicht" && (
         <div className="quote">
-          <span className="lbl">Prüfteam</span>
+          <span className="lbl">{t("Prüfteam", "Assessment team")}</span>
           <p className="prose">{w.assessor_reply}</p>
         </div>
       )}
       <label className="field">
-        Ihre Antwort
+        {t("Ihre Antwort", "Your answer")}
         <textarea
           rows={6}
           minLength={2}
@@ -822,7 +830,7 @@ function WorkStep({
             )
           }
         >
-          Antwort einreichen <ArrowRight />
+          {t("Antwort einreichen", "Submit answer")} <ArrowRight />
         </button>
       </div>
     </section>
@@ -846,29 +854,29 @@ function WorkEvidence({
   return (
     <>
       <div className="split">
-        <h2>Nachweis</h2>
-        <span className="chip mute">{files.length || file ? "Angefügt" : w.requires_attachment ? "Erforderlich" : "Optional"}</span>
+        <h2>{t("Nachweis", "Evidence")}</h2>
+        <span className="chip mute">{files.length || file ? t("Angefügt", "Attached") : w.requires_attachment ? t("Erforderlich", "Required") : "Optional"}</span>
       </div>
       {w.expected_evidence && (
         <div className="example">
-          <span className="lbl">Benötigt</span>
+          <span className="lbl">{t("Benötigt", "Required")}</span>
           <FileText size={32} />
           <strong>{w.expected_evidence}</strong>
         </div>
       )}
       {w.due_date && (
         <p className="lbl">
-          Frist {new Date(w.due_date).toLocaleDateString("de-DE")}
+          {t("Frist", "Due")} {new Date(w.due_date).toLocaleDateString(t("de-DE", "en-GB"))}
         </p>
       )}
       <label className={"drop " + (file ? "on" : "")}>
         <Paperclip />
         <span>
-          {file || "Datei hierher ziehen oder auswählen"}
-          <small>PDF, DOCX oder TXT · bis 10 MB</small>
+          {file || t("Datei hierher ziehen oder auswählen", "Drop or select a file")}
+          <small>{t("PDF, DOCX oder TXT · bis 10 MB", "PDF, DOCX or TXT · up to 10 MB")}</small>
         </span>
         <input
-          aria-label="Nachweis anfügen"
+          aria-label={t("Nachweis anfügen", "Attach evidence")}
           type="file"
           accept=".pdf,.docx,.txt"
           disabled={busy}
@@ -896,16 +904,15 @@ function WorkEvidence({
 function Facts({ c }: { c: CaseRecord }) {
   return (
     <section className="card sheet stage">
-      <h2>Feststellungen prüfen</h2>
+      <h2>{t("Feststellungen prüfen", "Check findings")}</h2>
       <p className="muted">
-        Stimmen die Sachverhalte? Sie geben damit keine fachliche Bewertung
-        frei.
+        {t("Stimmen die Sachverhalte? Sie geben damit keine fachliche Bewertung frei.", "Are the facts correct? You are only confirming the facts, not approving the assessment.")}
       </p>
       <div className="findings">
         {(c.draft?.findings ?? []).map((f) => (
           <div className="finding" key={f.criterion_id}>
             <span className="lbl mono">{f.criterion_id}</span>
-            <h3>{f.title}</h3>
+            <h3>{catalog(f.title)}</h3>
               {f.finding && <p className="prose">{f.finding}</p>}
               {f.rationale && <p className="prose">{f.rationale}</p>}
           </div>
@@ -927,9 +934,9 @@ function FactFeedback({
   const [text, set] = useState("");
   return (
     <>
-      <h2>Ihre Rückmeldung</h2>
+      <h2>{t("Ihre Rückmeldung", "Your feedback")}</h2>
       <label>
-        Sachliche Korrekturen
+        {t("Sachliche Korrekturen", "Factual corrections")}
         <textarea
           rows={8}
           maxLength={4000}
@@ -937,7 +944,7 @@ function FactFeedback({
           onChange={(e) => set(e.target.value)}
         />
       </label>
-      <p className="lbl">Leer lassen, wenn alles stimmt.</p>
+      <p className="lbl">{t("Leer lassen, wenn alles stimmt.", "Leave blank if the facts are correct.")}</p>
       <button
         className="btn p big"
         disabled={busy}
@@ -952,7 +959,7 @@ function FactFeedback({
           )
         }
       >
-        {text.trim() ? "Korrekturen senden" : "Alles korrekt"} <ArrowRight />
+        {text.trim() ? t("Korrekturen senden", "Send corrections") : t("Alles korrekt", "All correct")} <ArrowRight />
       </button>
     </>
   );
@@ -974,17 +981,17 @@ function Waiting({
   ).length;
   return (
     <section className="card sheet stage waitstate">
-      <span className="lbl">{PHASES[Math.min(phase, 4)]}</span>
-      <h2 className="big">{step === "stopped" ? "Auftrag gestoppt" : text}</h2>
+      <span className="lbl">{caseText(PHASES[Math.min(phase, 4)])}</span>
+      <h2 className="big">{step === "stopped" ? t("Auftrag gestoppt", "Assessment stopped") : text}</h2>
       <p className="muted">
         {step === "stopped"
-          ? c.stopped?.reason || "Bitte wenden Sie sich an Ihren Prüfer."
-          : "Sie müssen gerade nichts tun. Diese Seite aktualisiert sich selbst."}
+          ? c.stopped?.reason || t("Bitte wenden Sie sich an Ihren Prüfer.", "Please contact your assessor.")
+          : t("Sie müssen gerade nichts tun. Diese Seite aktualisiert sich selbst.", "No action needed. This page refreshes automatically.")}
       </p>
       {submitted > 0 && step !== "stopped" && (
         <p className="saved">
           <Check size={16} /> {submitted}{" "}
-          {submitted === 1 ? "Thema eingereicht" : "Themen eingereicht"}
+          {submitted === 1 ? t("Thema eingereicht", "topic submitted") : t("Themen eingereicht", "topics submitted")}
         </p>
       )}
     </section>
@@ -1027,15 +1034,15 @@ function ReportStep({
           </span>
           <div>
             <span className="lbl mono">{report.id}</span>
-            <h2 className="big">Ihr Prüfbericht</h2>
+            <h2 className="big">{t("Ihr Prüfbericht", "Your assessment report")}</h2>
             <p className="muted">
-              Freigegeben von {report.assessor} am{" "}
-              {new Date(report.senior_approved_at).toLocaleDateString("de-DE")}
+              {t("Freigegeben von", "Released by")} {report.assessor} {t("am", "on")}{" "}
+              {new Date(report.senior_approved_at).toLocaleDateString(t("de-DE", "en-GB"))}
             </p>
           </div>
         </div>
         <div className="block">
-          <span className="lbl">Prüfumfang</span>
+          <span className="lbl">{t("Prüfumfang", "Scope")}</span>
           <p className="prose">{report.scope}</p>
         </div>
         <div className="findings">
@@ -1044,24 +1051,23 @@ function ReportStep({
               <div className="split">
                 <span className="lbl mono">{id}</span>
                 <span className={"chip " + rating(f.fulfillment)}>
-                  {f.fulfillment}
+                  {caseText(f.fulfillment)}
                 </span>
               </div>
-              <h3>{title(id)}</h3>
-              {f.finding && <p className="prose">{f.finding}</p>}
-              {f.rationale && <p className="prose muted">{f.rationale}</p>}
+              <h3>{catalog(title(id))}</h3>
+              <ReportFinding review={f} />
             </div>
           ))}
         </div>
         {report.open_criteria?.length ? (
           <p className="lbl">
-            Offene Kriterien: {report.open_criteria.join(", ")}
+            {t("Offene Kriterien:", "Open criteria ·")} {report.open_criteria.join(", ")}
           </p>
         ) : null}
-        {report.warning && <p className="lbl">{report.warning}</p>}
+        {report.warning && <p className="lbl">{catalog(report.warning)}</p>}
       </section>
       <aside className="card sheet side">
-        <h2>Kurz zusammengefasst</h2>
+        <h2>{t("Kurz zusammengefasst", "Summary")}</h2>
         <div className="counts">
           {(["erfüllt", "teilweise erfüllt", "nicht erfüllt"] as const).map(
             (r) => (
@@ -1072,7 +1078,7 @@ function ReportStep({
                       .length
                   }
                 </span>
-                <small>{r[0].toUpperCase() + r.slice(1)}</small>
+                <small>{caseText(r[0].toUpperCase() + r.slice(1))}</small>
               </div>
             ),
           )}
@@ -1095,8 +1101,8 @@ function ReportStep({
                   onChange={(e) => setRead(e.target.checked)}
                 />
                 <span>
-                  <strong>Ich habe den Bericht gelesen</strong>
-                  <small>Die Kenntnisnahme wird protokolliert.</small>
+                  <strong>{t("Ich habe den Bericht gelesen", "I have read the report")}</strong>
+                  <small>{t("Die Kenntnisnahme wird protokolliert.", "Your acknowledgement will be recorded.")}</small>
                 </span>
               </label>
               <button
@@ -1109,13 +1115,13 @@ function ReportStep({
                   )
                 }
               >
-                Bericht zur Kenntnis nehmen <ArrowRight />
+                {t("Bericht zur Kenntnis nehmen", "Acknowledge report")} <ArrowRight />
               </button>
             </div>
           ) : c.customer_decision?.at ? (
             <p className="saved">
-              <Check size={16} /> Zur Kenntnis genommen am{" "}
-              {new Date(c.customer_decision.at).toLocaleDateString("de-DE")}
+              <Check size={16} /> {t("Zur Kenntnis genommen am", "Acknowledged on")}{" "}
+              {new Date(c.customer_decision.at).toLocaleDateString(t("de-DE", "en-GB"))}
             </p>
           ) : null}
           {status}
@@ -1166,12 +1172,12 @@ function PdfDownload({
     };
   }, [id]);
   if (anchor === undefined || !fee) return <p className="lbl" role="status">{slow
-    ? "Der Zahlungs- und PDF-Status ist derzeit nicht abrufbar. Wir versuchen es erneut."
-    : "Zahlungs- und PDF-Status wird geladen …"}</p>;
+    ? t("Der Zahlungs- und PDF-Status ist derzeit nicht abrufbar. Wir versuchen es erneut.", "Payment and PDF status are currently unavailable. Retrying …")
+    : t("Zahlungs- und PDF-Status wird geladen …", "Loading payment and PDF status …")}</p>;
   if (!anchor)
     return (
       <p className="lbl note">
-        Die PDF-Fassung stellt Ihr Prüfer mit der Freigabe bereit.
+        {t("Die PDF-Fassung stellt Ihr Prüfer mit der Freigabe bereit.", "Your assessor will make the PDF available when they release the report.")}
       </p>
     );
   const due = fee.enabled && fee.state !== "paid";
@@ -1186,29 +1192,29 @@ function PdfDownload({
           rel="noreferrer"
         >
           {anchor.state === "anchored"
-            ? "Auf Cardano verankert"
-            : "Verankerung läuft"}{" "}
+            ? t("Auf Cardano verankert", "Recorded on Cardano")
+            : t("Verankerung läuft", "Recording on Cardano")}{" "}
           · {short(anchor.hash)}
         </a>
       )}
       {anchor.state !== "anchored" ? (
-        <p role="status">Die Bestätigung des PDF-Fingerprints auf Cardano Preprod steht aus.</p>
+        <p role="status">{t("Die Bestätigung des PDF-Fingerprints auf Cardano Preprod steht aus.", "The PDF fingerprint is awaiting confirmation on Cardano Preprod.")}</p>
       ) : due && fee.state === "pending" ? (
         <div className="check static">
           <span className="spin" aria-hidden="true" />
           <span>
-            <strong>Überweisung wird bestätigt</strong>
-            <small>Auf Preprod meist unter einer Minute.</small>
+            <strong>{t("Überweisung wird bestätigt", "Awaiting transfer confirmation")}</strong>
+            <small>{t("Auf Preprod meist unter einer Minute.", "Usually less than a minute on Preprod.")}</small>
           </span>
         </div>
       ) : due ? (
         <>
           <div className="amount">
-            <span className="num">{fee.ada.toLocaleString("de-DE")}</span>
-            <span className="muted">tADA Honorar</span>
+            <span className="num">{fee.ada.toLocaleString(t("de-DE", "en-GB"))}</span>
+            <span className="muted">{t("tADA Honorar", "tADA fee")}</span>
           </div>
-          <p className="lbl note">Cardano Preprod · Testzahlung zuzüglich Netzwerkgebühr</p>
-          <details className="proof-details"><summary>Empfänger prüfen</summary>
+          <p className="lbl note">{t("Cardano Preprod · Testzahlung zuzüglich Netzwerkgebühr", "Cardano Preprod · Test payment plus network fee")}</p>
+          <details className="proof-details"><summary>{t("Empfänger prüfen", "Check recipient")}</summary>
             <code>{fee.address}</code>
           </details>
           <WalletPick value={wallet} pick={pick} />
@@ -1231,10 +1237,10 @@ function PdfDownload({
               }, "Überweisung gesendet.")
             }
           >
-            <Wallet /> Überweisen
+            <Wallet /> {t("Überweisen", "Transfer")}
           </button>
           <p className="lbl note">
-            An {short(fee.address)}. Danach können Sie die PDF herunterladen.
+            {t("An", "To")} {short(fee.address)}{t(". Danach können Sie die PDF herunterladen.", ". You can then download the PDF.")}
           </p>
         </>
       ) : (
@@ -1245,7 +1251,7 @@ function PdfDownload({
             void act(() => download(endpoint("/report/" + id), portalHeaders()))
           }
         >
-          <Download /> PDF herunterladen
+          <Download /> {t("PDF herunterladen", "Download PDF")}
         </button>
       )}
       {fee.hash && (
@@ -1255,7 +1261,7 @@ function PdfDownload({
           target="_blank"
           rel="noreferrer"
         >
-          Überweisung · {short(fee.hash)}
+          {t("Überweisung ·", "Transfer ·")} {short(fee.hash)}
         </a>
       )}
     </div>
@@ -1312,7 +1318,7 @@ function CustomerQuestionnaire({
     const items = questionInfo(record);
     return {
       id: c.id,
-      name: c.client || c.name || "Ihr Prüfauftrag",
+      name: c.client || c.name || t("Ihr Prüfauftrag", "Your assessment"),
       status: "draft",
       revision: c.revision,
       reference: c.id,
@@ -1320,10 +1326,10 @@ function CustomerQuestionnaire({
       digest: null,
       released: null,
       reviews: {},
-      senior: personName(c.process?.team?.senior) || "Ihr Prüfteam",
+      senior: personName(c.process?.team?.senior) || t("Ihr Prüfteam", "Your assessment team"),
       profile: {
-        version: c.client || c.name || "Ihr Prüfauftrag",
-        scope: c.scope || "Freigegebener Prüfumfang",
+        version: c.client || c.name || t("Ihr Prüfauftrag", "Your assessment"),
+        scope: c.scope || t("Freigegebener Prüfumfang", "Approved scope"),
         questions: items.map(({ question, criterion }) => ({
           id: question.id,
           title: question.question,
@@ -1365,17 +1371,17 @@ function CustomerQuestionnaire({
     );
     if (!entry)
       throw new Error(
-        "Die Frage ist in dieser Veröffentlichung nicht mehr enthalten. Bitte laden Sie den Auftrag neu.",
+        t("Die Frage ist in dieser Veröffentlichung nicht mehr enthalten. Bitte laden Sie den Auftrag neu.", "This question is no longer part of the questionnaire. Please reload your assessment."),
       );
     if (!editableTask(entry.task))
-      throw new Error("Diese Antwort wurde bereits eingereicht.");
+      throw new Error(t("Diese Antwort wurde bereits eingereicht.", "This answer has already been submitted."));
     return entry;
   }
   const c = form(result);
   if (!c.profile.questions.length)
     return (
       <section className="card sheet">
-        <p>Derzeit sind keine Fragen zur Bearbeitung veröffentlicht.</p>
+        <p>{t("Derzeit sind keine Fragen zur Bearbeitung veröffentlicht.", "No questions are currently available.")}</p>
       </section>
     );
   return (
@@ -1387,8 +1393,8 @@ function CustomerQuestionnaire({
         acked
           ? undefined
           : {
-              title: "Hinweise zur Pilotphase gelesen",
-              text: PILOT_NOTE,
+              title: t("Hinweise zur Pilotphase gelesen", "I have read the pilot information"),
+              text: pilotNote(),
               accept: async () => {
                 if (!latest().case.pilot_ack?.[latest().viewer.id])
                   await send("/pilot/ack");
@@ -1419,7 +1425,7 @@ function CustomerQuestionnaire({
             !/\.(pdf|docx|txt)$/i.test(file.name) ||
             file.size > 10 * 1024 * 1024
           )
-            throw new Error("Bitte PDF, DOCX oder TXT bis 10 MB auswählen.");
+            throw new Error(t("Bitte PDF, DOCX oder TXT bis 10 MB auswählen.", "Select a PDF, DOCX or TXT file up to 10 MB."));
           const body = new FormData();
           body.set("criterion_ids", criterion.id);
           body.set("question_id", id);
@@ -1442,44 +1448,19 @@ export function CustomerCases({
   open: (id: string) => void;
   request: (data: { company: string; goal: string; note: string }) => void;
 }) {
+  const [expanded, setExpanded] = useState(!rows.length);
   return (
     <>
-      <div className="pagehead">
-        <div>
-          <span className="lbl">Kundenbereich</span>
-          <h1>Ihre Prüfaufträge</h1>
-        </div>
-      </div>
-      <div className="columns">
-        <section className="card sheet stage">
-          {rows.length === 0 ? (
-            <p className="muted">Noch kein Prüfauftrag vorhanden.</p>
-          ) : (
-            <ul className="caselist">
-              {rows.map((c) => (
-                <li key={c.id}>
-                  <button className="caserow" onClick={() => open(c.id)}>
-                    <span>
-                      <span className="lbl mono">{c.id}</span>
-                      <strong>
-                        {c.client ||
-                          c.product ||
-                          c.service_label ||
-                          "Prüfauftrag"}
-                      </strong>
-                      <small>
-                        {c.next_action?.label || c.waiting_for || c.step_label}
-                      </small>
-                    </span>
-                    <ArrowRight />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <aside className="card sheet side">
-          <h2>Neuen Prüfauftrag anfragen</h2>
+      <AssessmentHeading company>
+        <button type="button" className="xp-primary" aria-expanded={expanded}
+          aria-controls="assessment-request" disabled={busy} onClick={() => setExpanded(!expanded)}>
+          {expanded ? <><X size={17} />{t("Formular schließen", "Close form")}</>
+            : <><Plus size={17} />{t("Assessment anfragen", "Request assessment")}</>}
+        </button>
+      </AssessmentHeading>
+      <div id="assessment-request" hidden={!expanded}>
+        <section className="card sheet xp-assessment-request">
+          <h2>{t("Assessment anfragen", "Request an assessment")}</h2>
           <form
             className="form"
             onSubmit={(e) => {
@@ -1493,30 +1474,31 @@ export function CustomerCases({
             }}
           >
             <label>
-              Unternehmen
+              {t("Unternehmen", "Company")}
               <input name="company" maxLength={160} required />
             </label>
             <label>
-              Prüfleistung
+              {t("Prüfleistung", "Assessment type")}
               <select name="goal">
-                <option>27001 Audit</option>
-                <option>Third-Party-Assessment</option>
-                <option>Lieferantenbewertung</option>
-                <option>NIS2-Reifegrad</option>
+                <option value="27001 Audit">{t("27001 Audit", "ISO 27001 audit")}</option>
+                <option value="Third-Party-Assessment">{t("Third-Party-Assessment", "Third-party assessment")}</option>
+                <option value="Lieferantenbewertung">{t("Lieferantenbewertung", "Supplier assessment")}</option>
+                <option value="NIS2-Reifegrad">{catalog("NIS2-Reifegrad")}</option>
               </select>
             </label>
             <label>
-              Anmerkungen
+              {t("Anmerkungen", "Notes")}
               <textarea name="note" rows={4} maxLength={600} />
             </label>
             <div className="actions">
               <button className="btn p" disabled={busy}>
-                Anfragen <ArrowRight />
+                {t("Anfragen", "Submit request")} <ArrowRight />
               </button>
             </div>
           </form>
-        </aside>
+        </section>
       </div>
+      {(rows.length > 0 || !expanded) && <AssessmentList company rows={rows} open={open} />}
     </>
   );
 }

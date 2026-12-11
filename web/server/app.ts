@@ -1,5 +1,6 @@
 import {
   existingCaseRoutes,
+  sameLogin,
   usesExistingCases,
   xportalCookieName,
 } from "./existing.ts";
@@ -23,6 +24,7 @@ import type { DB } from "./db.ts";
 import { matches, passwordHash } from "./provision.ts";
 import { confirmed } from "./chain.ts";
 import { makeReport } from "./report.ts";
+import { reportLanguage } from "./report-locale.ts";
 import { plan, witnessed } from "./payment.ts";
 import {
   options,
@@ -160,11 +162,13 @@ export async function appFor(db: DB, secure = false) {
   );
   app.post("/api/logout", async (req, reply) => {
     const hash = await sessionHash(db, req, secure);
-    await db.rows("DELETE FROM portal_sessions WHERE token=$1", [hash]);
+    const [closed] = await db.rows<{case_session: string | null}>(
+      "DELETE FROM portal_sessions WHERE token=$1 RETURNING case_session", [hash]);
     if (req.cookies.session && hash === sha(req.cookies.session)) {
       reply.clearCookie("session", { path: "/" });
       const cookie = xportalCookieName();
-      if (cookie)
+      const current = cookie && (req.cookies[cookie] || Array.from({length:16},(_,i)=>req.cookies[cookie+"."+i]).join(""));
+      if (cookie && current && sameLogin(closed?.case_session, hash, current))
         for (const name of Object.keys(req.cookies)) {
           if (name === cookie || name.startsWith(cookie + "."))
             reply.clearCookie(name, { path: "/" });
@@ -337,7 +341,7 @@ export async function appFor(db: DB, secure = false) {
         "Für jede eingereichte Antwort ist eine Bewertung erforderlich.",
       );
     const released = new Date().toISOString(),
-      pdf = await makeReport(c, v.reviews, released);
+      pdf = await makeReport(c, v.reviews, released, reportLanguage(req));
     await change(
       c,
       v.revision,

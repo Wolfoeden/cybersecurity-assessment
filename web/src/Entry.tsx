@@ -1,3 +1,5 @@
+import { catalog } from "./catalog";
+import { t } from "./locale";
 import React, { useEffect, useState } from "react";
 import { api, message, newTab, tabId } from "./api";
 import type { Identity, CaseView } from "../shared/model";
@@ -69,16 +71,21 @@ const providers = [
     ),
   },
 ];
-export function Entry() {
+export function Entry({ existingMode = false }: { existingMode?: boolean }) {
   const query = new URLSearchParams(location.search);
   const caseId = query.get("fall");
-  const customer = !!caseId || query.get("zugang") === "kunde";
+  const area = query.get("bereich");
+  const projects = existingMode && !caseId && !query.has("zugang") &&
+    !query.has("liste") && area !== "p" && area !== "c";
+  const [company, chooseCompany] = useState(query.get("projekte") === "c");
+  const customer = projects ? company : !!caseId || query.get("zugang") === "kunde" || area === "c";
+  const assessor = existingMode && !projects && !customer;
   const [email, setEmail] = useState(""),
     [busy, setBusy] = useState(false),
     [sent, setSent] = useState(false);
   const [error, setError] = useState(
     query.has("anmeldung")
-      ? "Die Anmeldung ist abgelaufen oder wurde abgebrochen. Bitte starten Sie sie erneut."
+      ? t("Die Anmeldung ist abgelaufen oder wurde abgebrochen. Bitte starten Sie sie erneut.", "Your sign-in expired or was cancelled. Please try again.")
       : "",
   );
   async function start(provider: string) {
@@ -94,6 +101,7 @@ export function Entry() {
           provider,
           email: provider === "email" ? email.trim() : undefined,
           journey: customer ? "customer" : "pioneer",
+          destination: !existingMode || caseId ? undefined : projects ? "projects" : "assessments",
           caseId,
           tab: tabId(),
         },
@@ -106,20 +114,37 @@ export function Entry() {
       setBusy(false);
     }
   }
-  const steps = [
-    ["Prüfauftrag", "Umfang und nächste Aufgabe sehen"],
-    ["Fragebogen", "Fragen beantworten und Nachweise ergänzen"],
-    ["Bericht", "Freigegebenes Ergebnis erhalten"],
+  const steps = projects ? company ? [
+    [t("Unternehmensprofil", "Company profile"), t("Kontaktdaten hinterlegen", "Add your contact details")],
+    [t("Projekte", "Projects"), t("Projekt ausschreiben und Bewerbungen ansehen", "Post a project and review applications")],
+    [t("Assessments", "Assessments"), t("Prüfung anfragen und Bericht abrufen", "Request an assessment and view the report")],
+  ] : [
+    [t("Profil", "Profile"), t("Erfahrung und Kenntnisse zeigen", "Show your skills and experience")],
+    [t("Projekte", "Projects"), t("Passende Projekte finden und vormerken", "Find and save projects")],
+    [t("Bewerbungen", "Applications"), t("Bewerben und mit Unternehmen schreiben", "Apply and message companies")],
+  ] : assessor ? [
+    [t("Anfragen", "Requests"), t("Prüfumfang festlegen und Angebot senden", "Define the scope and send an offer")],
+    [t("Prüfung", "Review"), t("Antworten und Nachweise bewerten", "Review responses and evidence")],
+    [t("Bericht", "Report"), t("Ergebnisse zusammenfassen und freigeben", "Summarise and approve your findings")],
+  ] : [
+    [t("Prüfauftrag", "Assessment"), t("Umfang und nächste Aufgabe sehen", "View scope and next step")],
+    [t("Fragebogen", "Questionnaire"), t("Fragen beantworten und Nachweise ergänzen", "Answer questions and add evidence")],
+    [t("Bericht", "Report"), t("Freigegebenes Ergebnis erhalten", "Get your approved report")],
   ];
   return (
     <div className="entry">
       <section className="entry-intro">
-        <span className="entry-brand">XPORTAL · Assessment</span>
+        <span className="entry-brand">XPORTAL · {projects ? t("Projekte", "Projects") : "Assessment"}</span>
         <div>
-          <h1>Ihr Sicherheits-Assessment</h1>
+          <h1>{projects
+            ? company ? t("Projekt ausschreiben", "Post a project") : t("Projekte finden", "Find projects")
+            : assessor ? t("Meine Prüffälle", "My assessments") : t("Ihr Sicherheits-Assessment", "Your security assessment")}</h1>
           <p>
-            Fragen beantworten, Nachweise einreichen und den freigegebenen
-            Bericht abrufen.
+            {projects
+              ? company ? t("Finden Sie passende Pioniere für Ihr Vorhaben.", "Find the right pioneers for your project.")
+                : t("Entdecken Sie Projekte, die zu Ihrer Erfahrung passen.", "Discover projects that match your experience.")
+              : assessor ? t("Öffnen Sie Ihre Prüffälle und setzen Sie Ihre Arbeit fort.", "Open your assessments and continue your review.")
+                : t("Fragen beantworten, Nachweise einreichen und den freigegebenen Bericht abrufen.", "Answer questions, submit evidence and access your approved report.")}
           </p>
         </div>
         <ol>
@@ -134,11 +159,21 @@ export function Entry() {
       </section>
       <section className="entry-access">
         <div className="card entry-card">
-          <h2>Mit XPORTAL anmelden</h2>
-          <p>
-            Mit einer Einladung verwenden Sie die E-Mail-Adresse, an die Ihr
-            Auftrag gesendet wurde.
-          </p>
+          <h2>{t("Mit XPORTAL anmelden", "Sign in with XPORTAL")}</h2>
+          {projects ? (
+            <div className="entry-role" role="group" aria-label={t("Arbeitsbereich auswählen", "Choose workspace")}>
+              {[false, true].map(isCompany => (
+                <button key={String(isCompany)} type="button" disabled={busy}
+                  aria-pressed={company === isCompany}
+                  onClick={() => { chooseCompany(isCompany); setSent(false); setError(""); }}>
+                  {isCompany ? t("Unternehmen", "Company") : t("Pionier", "Pioneer")}
+                </button>
+              ))}
+            </div>
+          ) : <p>
+            {assessor ? t("Verwenden Sie das Konto mit Ihrer Prüferrolle.", "Use the account with assessor access.")
+              : t("Mit einer Einladung verwenden Sie die E-Mail-Adresse, an die Ihr Auftrag gesendet wurde.", "If you received an invitation, use the email address it was sent to.")}
+          </p>}
           {providers.map((v) => (
             <button
               key={v.id}
@@ -146,36 +181,35 @@ export function Entry() {
               disabled={busy}
               onClick={() => void start(v.id)}
             >
-              {v.icon}Mit {v.name} anmelden
+              {v.icon}{t(`Mit ${v.name} anmelden`, `Sign in with ${v.name}`)}
             </button>
           ))}
-          <div className="email-divider">oder per E-Mail</div>
+          <div className="email-divider">{t("oder per E-Mail", "or use email")}</div>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void start("email");
             }}
           >
-            <label htmlFor="entry-email">E-Mail-Adresse</label>
+            <label htmlFor="entry-email">{t("E-Mail-Adresse", "Email address")}</label>
             <div>
               <input
                 id="entry-email"
                 type="email"
                 autoComplete="email"
-                placeholder="name@beispiel.de"
+                placeholder={t("name@beispiel.de", "name@example.com")}
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
               <button className="btn p" disabled={busy}>
-                Link senden
+                {t("Link senden", "Send link")}
               </button>
             </div>
           </form>
           {sent && (
             <p role="status">
-              Bitte öffnen Sie den Anmeldelink aus Ihrer E-Mail in diesem
-              Browser.
+              {t("Bitte öffnen Sie den Anmeldelink aus Ihrer E-Mail in diesem Browser.", "Open the sign-in link in your email in this browser.")}
             </p>
           )}
           {error && <p role="alert">{error}</p>}
@@ -202,11 +236,11 @@ export function EntryDetails({ user }: { user: Identity }) {
   return (
     <section className="card sheet">
       <span className="eyebrow">{user.name}</span>
-      <h1>{pioneer ? "Dein Pionierprofil" : "Prüfauftrag anfragen"}</h1>
+      <h1>{pioneer ? t("Dein Pionierprofil", "Your pioneer profile") : t("Prüfauftrag anfragen", "Request an assessment")}</h1>
       <p>
         {pioneer
-          ? "Beschreibe deine Erfahrung für die fachliche Prüfung."
-          : "Beschreiben Sie das Unternehmen und was geprüft werden soll. Bei einer bestehenden Einladung öffnen Sie den Link mit der eingeladenen Adresse."}
+          ? t("Beschreibe deine Erfahrung für die fachliche Prüfung.", "Describe your professional experience for our review.")
+          : t("Beschreiben Sie das Unternehmen und was geprüft werden soll. Bei einer bestehenden Einladung öffnen Sie den Link mit der eingeladenen Adresse.", "Describe your company and what you want assessed. If you have an invitation, open its link using the email address it was sent to.")}
       </p>
       <form
         onSubmit={async (e) => {
@@ -225,7 +259,7 @@ export function EntryDetails({ user }: { user: Identity }) {
         }}
       >
         <label>
-          {pioneer ? "Beruflicher Hintergrund" : "Unternehmen und Prüfziel"}
+          {pioneer ? t("Beruflicher Hintergrund", "Professional background") : t("Unternehmen und Prüfziel", "Company and assessment objective")}
           <textarea
             required
             minLength={2}
@@ -235,10 +269,10 @@ export function EntryDetails({ user }: { user: Identity }) {
           />
         </label>
         <button className="btn p" disabled={!loaded || details === saved}>
-          {pioneer ? "Profil speichern" : "Anfrage speichern"}
+          {pioneer ? t("Profil speichern", "Save profile") : t("Anfrage speichern", "Save request")}
         </button>
       </form>
-      {saved && saved === details && <p role="status">Gespeichert.</p>}
+      {saved && saved === details && <p role="status">{t("Gespeichert.", "Saved.")}</p>}
       {error && <p role="alert">{error}</p>}
     </section>
   );
@@ -251,7 +285,7 @@ export function Invitation() {
     [busy, lock] = useState(false);
   return (
     <details className="card sheet">
-      <summary>Kunden einladen</summary>
+      <summary>{t("Kunden einladen", "Invite customer")}</summary>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -272,7 +306,7 @@ export function Invitation() {
         }}
       >
         <label>
-          Prüfauftrag
+          {t("Prüfauftrag", "Assessment")}
           <input
             required
             minLength={2}
@@ -282,7 +316,7 @@ export function Invitation() {
           />
         </label>
         <label>
-          E-Mail des Kunden
+          {t("E-Mail des Kunden", "Customer email")}
           <input
             required
             type="email"
@@ -291,12 +325,12 @@ export function Invitation() {
           />
         </label>
         <button className="btn" disabled={busy}>
-          Einladungslink erstellen
+          {t("Einladungslink erstellen", "Create invitation link")}
         </button>
       </form>
       {url && (
         <label>
-          Link an den Kunden weitergeben
+          {t("Link an den Kunden weitergeben", "Share the link with your customer")}
           <input readOnly value={url} onFocus={(e) => e.target.select()} />
         </label>
       )}
@@ -315,16 +349,16 @@ export function CustomerScope({
     [error, fail] = useState("");
   return (
     <section className="card sheet">
-      <span className="eyebrow">Prüfauftrag · {c.name}</span>
-      <h1>Ihr Prüfumfang</h1>
-      <p>{c.profile.scope}</p>
-      <p>Prüfer: {c.senior}</p>
+      <span className="eyebrow">{t("Prüfauftrag ·", "Assessment ·")} {c.name}</span>
+      <h1>{t("Ihr Prüfumfang", "Your assessment scope")}</h1>
+      <p>{catalog(c.profile.scope)}</p>
+      <p>{t("Prüfer:", "Assessor ·")} {c.senior}</p>
       <ul>
         {c.profile.questions.map((q) => (
-          <li key={q.id}>{q.topic}</li>
+          <li key={q.id}>{catalog(q.topic)}</li>
         ))}
       </ul>
-      <p>Ergebnis: Preassessment-Bericht als PDF.</p>
+      <p>{t("Ergebnis: Preassessment-Bericht als PDF.", "Deliverable · Pre-assessment report as a PDF.")}</p>
       <button
         className="btn p"
         disabled={busy}
@@ -343,7 +377,7 @@ export function CustomerScope({
           }
         }}
       >
-        Prüfumfang bestätigen
+        {t("Prüfumfang bestätigen", "Confirm scope")}
       </button>
       {error && <p role="alert">{error}</p>}
     </section>

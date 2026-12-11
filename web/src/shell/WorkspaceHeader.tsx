@@ -1,0 +1,149 @@
+'use client'
+
+import React, { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowUpRight, Building2, Check, ChevronDown, Compass, LogOut, Mail, Monitor, Moon, Settings2, Sun, UserRound } from 'lucide-react'
+import { projectLink } from './project-link'
+import './workspace.css'
+
+export type Role = 'p' | 'c'
+type Lang = 'de' | 'en'
+type Look = 'system' | 'light' | 'dark'
+type Surface = 'projects' | 'assessments' | 'profile' | 'settings' | 'messages'
+type Props = {
+  logo: ReactNode
+  role: Role
+  surface: Surface
+  name?: string
+  email?: string
+  tab?: string | null
+  hasMessages?: boolean
+  onLogout?: () => void
+  accountOnly?: boolean
+  children?: ReactNode
+  prefs: ReturnType<typeof usePreferences>
+}
+
+function load() {
+  let lang: Lang = 'de', theme: Look = 'system'
+  try {
+    lang = localStorage.getItem('portal-language') === 'en' ? 'en' : 'de'
+    const look = localStorage.getItem('portal-theme')
+    if (look === 'dark' || look === 'light') theme = look
+  } catch { /* private browsing can disable storage */ }
+  return { lang, theme }
+}
+function apply({ lang, theme }: ReturnType<typeof load>) {
+  const html = document.documentElement
+  html.lang = lang
+  html.dataset.theme = html.dataset.portalTheme = theme
+}
+export function usePreferences(ssr = false) {
+  const [values, set] = useState<ReturnType<typeof load>>(() => {
+    if (ssr) return { lang: 'de', theme: 'system' }
+    const value = load()
+    apply(value)
+    return value
+  })
+  useEffect(() => {
+    const sync = () => { const next = load(); apply(next); set(next) }
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key || e.key === 'portal-theme' || e.key === 'portal-language') sync()
+    }
+    sync()
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+  function update(partial: Partial<ReturnType<typeof load>>) {
+    const next = { ...values, ...partial }
+    apply(next); set(next)
+    try {
+      localStorage.setItem('portal-language', next.lang)
+      localStorage.setItem('portal-theme', next.theme)
+    } catch { /* the current document still updates */ }
+  }
+  return { ...values, update, t: (de:string, en:string) => values.lang === 'en' ? en : de }
+}
+
+export function Preferences({prefs}: Pick<Props, 'prefs'>) {
+  const { t, lang, theme, update } = prefs
+  return <div className="xp-prefs">
+    <fieldset><legend>{t('Sprache','Language')}</legend><div className="xp-choices">
+      {(['de','en'] as const).map(l => <button key={l} type="button" lang={l} onClick={() => update({lang:l})} aria-pressed={lang === l}>{l === 'de' ? 'Deutsch' : 'English'}</button>)}
+    </div></fieldset>
+    <fieldset><legend>{t('Darstellung','Appearance')}</legend><div className="xp-choices">
+      {([['system',Monitor,t('Grün','Green')],['light',Sun,t('Hell','Light')],['dark',Moon,t('Dunkel','Dark')]] as const).map(([v,Icon,label]) =>
+        <button key={v} type="button" aria-pressed={theme === v} onClick={() => update({theme:v})}><Icon size={16} aria-hidden />{label}</button>)}
+    </div></fieldset>
+  </div>
+}
+
+export function WorkspaceHeader({ logo, role, surface, name, email, tab, hasMessages, onLogout, prefs, accountOnly, children }: Props) {
+  const {t, lang} = prefs
+  const [open, show] = useState<'role'|'account'|null>(null)
+  const ref = useRef<HTMLElement>(null)
+  const loggedIn = Boolean(name || email)
+  const full = loggedIn && !accountOnly
+  const company = role === 'c'
+  const initials = (name || email || '').split('@')[0].trim().split(/[.\s_-]+/).slice(0,2).map(p=>p[0]).join('').toUpperCase()
+  const profileTitle = company ? t('Unternehmensprofil','Company profile') : t('Mein Profil','My profile')
+  const pioneer = t('Pionier','Pioneer'), business = t('Unternehmen','Company')
+  const settings = t('Einstellungen','Settings')
+  const link = (query: string) => projectLink('/projekte?bereich='+query, tab)
+  const url = (section: Surface, r = role) => {
+    const firm = r === 'c'
+    if (section === 'assessments') return '/?bereich='+r+'&liste=1'+(tab ? '&tab='+encodeURIComponent(tab) : '&from=projects')
+    if (section === 'messages') return link((firm ? 'bewerbungen' : 'meine') + '&postfach=1')
+    if (section === 'settings') return link('einstellungen&rolle='+r)
+    if (section === 'profile') return link(firm ? 'firma' : 'profil')
+    return link(firm ? 'unternehmen' : 'pioniere')
+  }
+  const who = t('Konto und Einstellungen','Account and settings')
+  useEffect(()=>{
+    function dismiss(e: PointerEvent) { if (!ref.current?.contains(e.target as Node)) show(null) }
+    document.addEventListener('pointerdown', dismiss)
+    return ()=>document.removeEventListener('pointerdown', dismiss)
+  },[])
+  return <header ref={ref} className="xp-top" onKeyDown={e=>{
+    if (e.key === 'Escape' && open) {
+      ref.current?.querySelector<HTMLButtonElement>('[aria-expanded=true]')?.focus()
+      show(null)
+    }
+  }} onBlur={e=>{ if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) show(null) }}>
+    <a className="xp-logo" href={full?url('projects'):'https://x-portal.eu/'} aria-label={t('XPORTAL Startseite','XPORTAL home')}>{logo}</a>
+    {full && <>
+      <span className="xp-divider"/>
+      <button type="button" className="xp-role" aria-expanded={open==='role'} onClick={()=>show(open==='role'?null:'role')}>
+        {company?<Building2 size={16} />:<Compass size={16} />}{company?business:pioneer}<ChevronDown size={14}/>
+      </button>
+      {open==='role' && <div className="xp-pop xp-left">
+        <p>{t('Arbeitsbereich wechseln','Switch workspace')}</p>
+        {(['p','c'] as const).map(r=><a key={r} href={url(surface,r)} aria-current={r===role?'true':undefined}
+          onClick={e=>{ if(r===role) {e.preventDefault();show(null)} }}>
+          {r==='p'?<Compass size={18}/>:<Building2 size={18}/>}
+          <span>{r==='p'?pioneer:business}<small>{r==='p'?t('Projekte finden und sich bewerben','Find projects and apply'):t('Projekte ausschreiben und prüfen lassen','Post projects and request assessments')}</small></span>
+          {r===role && <Check size={16}/>}
+        </a>)}
+      </div>}
+      <nav className="xp-links" aria-label={t('Hauptmenü','Main navigation')}>
+        {([['projects',t('Projekte','Projects')],['assessments','Assessments'],['profile',profileTitle]] as const).map(([k,label])=>
+          <a key={k} href={url(k)} aria-current={surface===k?'page':undefined}>{label}</a>)}
+      </nav>
+      <a className={'xp-mail'+(hasMessages?' xp-dot':'')} href={url('messages')} aria-label={t('Nachrichten','Messages')} title={t('Nachrichten','Messages')}><Mail size={19}/></a>
+      <span className="xp-divider"/>
+    </>}
+    <button className="xp-person" type="button" title={who} aria-label={who} aria-expanded={open==='account'} onClick={()=>show(open==='account'?null:'account')}>
+      {loggedIn?<span className="xp-initials">{initials||<UserRound size={17}/>}</span>:<><Settings2 size={17}/>{lang==='en'?'EN':'DE'}</>}<ChevronDown size={14}/>
+    </button>
+    {open==='account' && <div className="xp-pop">
+      {loggedIn && <div className="xp-identity"><span className="xp-initials">{initials}</span><span>{name||email}{email && name && email!==name && <small>{email}</small>}</span></div>}
+      {full && <><a href={url('profile')}>{company?<Building2 size={17}/>:<UserRound size={17}/>}{profileTitle}</a>
+        <a href={url('settings')}><Settings2 size={17}/>{settings}</a></>}
+      <Preferences prefs={prefs}/>
+      {loggedIn && <>
+        <a href="/?wechsel=1" target="_blank" rel="noopener noreferrer"><ArrowUpRight size={17}/>{t('Anderes Konto in neuem Tab öffnen','Open another account in a new tab')}</a>
+        <button type="button" onClick={()=>{ show(null);onLogout?.() }}><LogOut size={17}/>{t('Abmelden','Sign out')}</button>
+      </>}
+    </div>}
+    {children}
+  </header>
+}

@@ -7,6 +7,7 @@ import { sessionHash } from "./session.ts";
 import { assessorRoutes, type CaseApi } from "./assessor.ts";
 import { feeRoutes } from "./fee.ts";
 import { problem } from "./wallet.ts";
+import { projectRoutes } from "./projects.ts";
 
 const backend = () => process.env.PORTAL_CASE_BACKEND;
 export function xportalCookieName() {
@@ -43,6 +44,25 @@ export function protectCaseSession(session: Session, tokenHash: string) {
 }
 
 const caseId = "3PA-\\d{4}-\\d{3,6}";
+// Sign-out of a portal tab must not also sign out a later, unrelated
+// project login in the shared provider cookie.
+export function sameLogin(data: string | null, hash: string, value: string) {
+  if (!data || !value.startsWith('base64-')) return false
+  try {
+    const stored = JSON.parse(readSession(data, hash).toString())
+    const current = JSON.parse(Buffer.from(value.slice(7), 'base64url').toString())
+    return !!stored.access_token && stored.access_token === current.access_token
+  } catch { return false }
+}
+
+function readSession(encrypted: string, hash: string) {
+  const data = Buffer.from(encrypted, "base64url");
+  const decipher = createDecipheriv("aes-256-gcm", key(), data.subarray(0,12));
+  decipher.setAAD(Buffer.from(hash, "hex"));
+  decipher.setAuthTag(data.subarray(12,28));
+  return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]);
+}
+
 const casePath = new RegExp(
   "^/cases/" + caseId + "(?:/audit|/junior-directory|/evidence/E-[0-9A-F]{7}/download)?$",
 );
@@ -76,18 +96,7 @@ export function existingCaseRoutes(
       [hash, req.headers["x-portal-actor"] || null],
     );
     if (!row) return null;
-    const data = Buffer.from(row.case_session, "base64url");
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      key(),
-      data.subarray(0, 12),
-    );
-    decipher.setAAD(Buffer.from(hash, "hex"));
-    decipher.setAuthTag(data.subarray(12, 28));
-    const session = Buffer.concat([
-      decipher.update(data.subarray(28)),
-      decipher.final(),
-    ]);
+    const session = readSession(row.case_session, hash);
     if (JSON.parse(session.toString()).expires_at * 1000 <= Date.now() + 30000)
       return null;
     const value = "base64-" + session.toString("base64url");
@@ -100,6 +109,8 @@ export function existingCaseRoutes(
         ] as const,
     );
   }
+
+  projectRoutes(app, sessionCookies, origin);
 
   function send(
     route: string,

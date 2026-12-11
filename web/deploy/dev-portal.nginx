@@ -26,7 +26,9 @@ server {
     }
     location ~ ^/(?:projekte(?:/antwort)?|api/projekte(?:/datei|/antwort)?)$ {
         client_max_body_size 12m;
-        proxy_pass http://127.0.0.1:3012;
+        set $project_port 3012;
+        if ($arg_tab != "") { set $project_port 4317; }
+        proxy_pass http://127.0.0.1:$project_port;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_set_header Authorization "";

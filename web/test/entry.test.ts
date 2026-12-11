@@ -214,6 +214,39 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
     process.env.PORTAL_CASE_SESSION_KEY = "ab".repeat(32);
     const integrated = await appFor(db);
     try {
+      for (const [journey, area, project] of [
+        ["pioneer", "p", "pioniere"],
+        ["customer", "c", "unternehmen"],
+      ] as const) {
+        const expired = await integrated.inject({ url: "/projekte?bereich=" + project + "&tab=" + randomUUID() });
+        assert.equal(expired.headers.location, "/?wechsel=1&projekte=" + area);
+        for (const destination of ["projects", "assessments"]) {
+          const tab = randomUUID();
+          const request = await integrated.inject({
+            method: "POST", url: "/api/auth/start",
+            payload: { provider: "email", email, journey, caseId: null, tab, destination },
+          });
+          assert.equal(request.statusCode, 200, request.body);
+          const result = await integrated.inject({
+            url: "/auth/callback?token_hash=test-hash&type=email",
+            cookies: { portal_login: request.cookies[0].value },
+          });
+          const target = destination === "projects" ? "/projekte?bereich=" + project : "/?bereich=" + area + "&liste=1";
+          assert.equal(result.headers.location, target + "&tab=" + tab);
+          const device = result.cookies.find(v => v.name === "portal_device");
+          assert.ok(device);
+          const me = await integrated.inject({
+            url: "/api/me", cookies: { portal_device: device.value },
+            headers: { "x-portal-tab": tab, "x-portal-bound": "1" },
+          });
+          assert.equal(me.statusCode, 200, me.body);
+        }
+      }
+      const unsafe = await integrated.inject({
+        method: "POST", url: "/api/auth/start",
+        payload: { provider: "email", email, journey: "customer", caseId: null, tab: randomUUID(), destination: "//example.org" },
+      });
+      assert.equal(unsafe.statusCode, 400);
       const start = await integrated.inject({
         method: "POST",
         url: "/api/auth/start",

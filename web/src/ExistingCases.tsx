@@ -1,3 +1,7 @@
+import { catalog } from "./catalog";
+import { AssessmentHeading, AssessmentList } from "./AssessmentList";
+import { caseText } from "./caseText";
+import { t } from "./locale";
 import { createPortal } from "react-dom";
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, UserRound } from "lucide-react";
@@ -8,7 +12,6 @@ import {
   CustomerCase,
   CustomerCases,
   personName,
-  withRevision,
 } from "./CustomerCase";
 
 const labels = {
@@ -26,15 +29,28 @@ function ReturnToList({ onClick, customer = false }: { onClick: () => void; cust
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById("case-navigation")), []);
   const button = <button className="btn q" onClick={onClick}>
-    <ArrowLeft size={16} /> {customer ? "Alle Aufträge" : "Alle Fälle"}
+    <ArrowLeft size={16} /> {customer ? t("Alle Aufträge", "All assessments") : t("Alle Fälle", "All cases")}
   </button>;
   return slot ? createPortal(button, slot) : button;
 }
 
-export function ExistingCases({ account }: { account: string }) {
+type Workspace = "p" | "c";
+type ExistingCasesProps = {
+  account: string;
+  workspace?: Workspace;
+  onWorkspace?: (area: Workspace) => void;
+};
+
+export function ExistingCases(props: ExistingCasesProps) {
+  return <CaseWorkspace key={JSON.stringify([props.account, props.workspace])} {...props} />;
+}
+
+function CaseWorkspace({ account, workspace: area, onWorkspace }: ExistingCasesProps) {
   // A preference is not a permission. Restore it only after verifying membership.
   const key = "portal.view." + account;
-  const [memberships, setMemberships] = useState<Membership[]>([]);
+  const [enrolled, setMemberships] = useState<Membership[]>([]);
+  const [expired, setExpired] = useState(false);
+  const memberships = enrolled.filter(m => !area || (m.role === "customer") === (area === "c"));
   const [tenant, setTenant] = useState(""),
     [role, setRole] = useState("");
   const [selected, select] = useState(selectedCase),
@@ -45,9 +61,8 @@ export function ExistingCases({ account }: { account: string }) {
     [error, fail] = useState(""),
     [ready, markReady] = useState(false);
   const [listed, setListed] = useState(
-    () => new URLSearchParams(location.search).get("liste") === "1",
+    () => !!area || new URLSearchParams(location.search).get("liste") === "1",
   );
-  const [notice, inform] = useState("");
   const ownRoles = memberships.filter((m) => m.tenant_id === tenant);
   const admin = ownRoles.some((m) => m.role === "admin");
   const senior = role
@@ -55,16 +70,20 @@ export function ExistingCases({ account }: { account: string }) {
     : !admin && ownRoles.some((m) => m.role === "senior_assessor");
   const params = new URLSearchParams();
   if (tenant) params.set("tenant_id", tenant);
-  if (role && admin) params.set("role", role);
+  // Only an administrator may explicitly select one of their own roles.
+  if (area === "c" && ownRoles.length && enrolled.some(m => m.tenant_id === tenant && m.role === "admin"))
+    params.set("role", "customer");
+  else if (role && admin) params.set("role", role);
   const endpoint = (p: string) =>
     "/api/assessment" + p + "?" + params.toString();
 
   useEffect(() => {
     let active = true;
     api<Membership[]>("/api/assessment/memberships")
-      .then((data) => {
+      .then((all) => {
         if (!active) return;
-        setMemberships(data);
+        setMemberships(all);
+        const data = all.filter(m => !area || (m.role === "customer") === (area === "c"));
         const tenants = [...new Set(data.map((m) => m.tenant_id))];
         const previous = sessionStorage.getItem(key) || "";
         const selected = tenants.includes(previous) ? previous : tenants.length === 1 ? tenants[0] : "";
@@ -75,7 +94,10 @@ export function ExistingCases({ account }: { account: string }) {
         setTenant(selected);
       })
       .catch((e) => {
-        if (active) fail(message(e));
+        if (active) {
+          setExpired(e.status === 401);
+          fail(message(e));
+        }
       })
       .finally(() => {
         if (active) markReady(true);
@@ -96,8 +118,9 @@ export function ExistingCases({ account }: { account: string }) {
         const data = await api<CaseResult>(endpoint("/cases/" + selected));
         if (active) open(data);
       } else {
-        const data = await api<Summary[]>(endpoint("/cases"));
-        if (active) list(data);
+        const data = await api<(Summary & { role?: string })[]>(endpoint("/cases"));
+        // The API can combine a non-admin's cases across their memberships.
+        if (active) list(data.filter(row => !area || !row.role || (row.role === "customer") === (area === "c")));
         if (senior) {
           const pending = await api<{ id: string }[]>(
             endpoint("/intake-queue"),
@@ -114,12 +137,11 @@ export function ExistingCases({ account }: { account: string }) {
     };
   }, [tenant, role, selected, senior]);
   function go(id: string) {
-    inform("");
-    history.replaceState(
-      null,
-      "",
-      id ? "?fall=" + encodeURIComponent(id) : "/",
-    );
+    const query = new URLSearchParams();
+    if (area) query.set("bereich", area);
+    if (id) query.set("fall", id);
+    else query.set("liste", "1");
+    history.replaceState(null, "", "?" + query.toString());
     select(id);
   }
   async function act(work: () => Promise<void>) {
@@ -143,19 +165,6 @@ export function ExistingCases({ account }: { account: string }) {
       location.assign(data.url);
     });
   }
-  async function update(
-    suffix: string,
-    body: Record<string, unknown> | FormData = {},
-  ) {
-    if (!result) return;
-    const payload = withRevision(body, result.case.revision);
-    const value = await api<CaseResult>(
-      endpoint("/cases/" + result.case.id + suffix),
-      "POST",
-      payload,
-    );
-    open(value);
-  }
   const customer =
     ownRoles.some((m) => m.role === "customer") &&
     (!admin || role === "customer");
@@ -174,7 +183,35 @@ export function ExistingCases({ account }: { account: string }) {
   useEffect(() => {
     if (customer && !selected && !listed && rows?.length === 1) go(rows[0].id);
   }, [customer, selected, listed, rows]);
-  if (!ready) return <p className="lbl">Wird geladen …</p>;
+  useEffect(() => {
+    if (!area && ready && tenant && (!selected || result)) {
+      onWorkspace?.((result ? customerCase : customer) ? "c" : "p");
+    }
+  }, [area, ready, tenant, selected, result, customerCase, customer, onWorkspace]);
+  if (!ready) return <p className="lbl">{t("Wird geladen …", "Loading …")}</p>;
+  if (expired) {
+    const target = new URLSearchParams({ wechsel: "1" });
+    if (selected) target.set("fall", selected);
+    else {
+      target.set("bereich", area || (new URLSearchParams(location.search).get("zugang") === "kunde" ? "c" : "p"));
+      target.set("liste", "1");
+    }
+    return <section className="card sheet">
+      <p role="alert">{t("Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an, um fortzufahren.", "Your session has expired. Sign in again to continue.")}</p>
+      <a className="btn p" href={"/?" + target}>{t("Erneut anmelden", "Sign in again")}</a>
+    </section>;
+  }
+  if (area && !memberships.length)
+    return <section className="card sheet" role="status">
+      <AssessmentHeading company={area === "c"} />
+      <p>{error || (area === "c"
+        ? t("Für dieses Konto ist kein Unternehmenszugang freigeschaltet.", "This account does not have access to company assessments.")
+        : t("Für den Prüfarbeitsplatz benötigen Sie eine freigeschaltete Prüferrolle.", "You need an active assessor role to access the assessment workspace."))}</p>
+    </section>;
+  if (area && selected && result && customerCase !== (area === "c"))
+    return <section className="card sheet"><ReturnToList customer={area === "c"} onClick={showList} />
+      <p role="status">{t("Dieser Auftrag gehört zu einem anderen Arbeitsbereich.", "This assessment belongs to a different workspace.")}</p>
+    </section>;
   if (selected && result && customerCase)
     return (
       <>
@@ -213,17 +250,16 @@ export function ExistingCases({ account }: { account: string }) {
           className="btn"
           onClick={selected ? showList : () => location.reload()}
         >
-          {selected ? "Alle Aufträge" : "Erneut laden"}
+          {selected ? t("Alle Aufträge", "All assessments") : t("Erneut laden", "Reload")}
         </button>
       </>
     ) : (
-      <p className="lbl">Wird geladen …</p>
+      <p className="lbl">{t("Wird geladen …", "Loading …")}</p>
     );
   if (customer && !selected)
     return (
       <>
         {error && <p role="alert">{error}</p>}
-        <ReturnToList customer onClick={showList} />
         <CustomerCases
           rows={rows ?? []}
           busy={busy}
@@ -250,16 +286,17 @@ export function ExistingCases({ account }: { account: string }) {
     );
   return (
     <>
+      {!selected && <AssessmentHeading company={area === "c"} />}
       {selected && canOpenWorkspace && (
         <div className="progressline">
-          <span>Auftrag · {selected}</span>
+          <span>{t("Auftrag ·", "Assessment ·")} {selected}</span>
           {canOpenWorkspace && (
             <button
               className="btn q"
               disabled={busy}
               onClick={() => void workspace()}
             >
-              Prüfarbeitsplatz öffnen <ArrowRight size={16} />
+              {t("Prüfarbeitsplatz öffnen", "Open assessor workspace")} <ArrowRight size={16} />
             </button>
           )}
         </div>
@@ -268,17 +305,19 @@ export function ExistingCases({ account }: { account: string }) {
         <div className="assessment-select">
           {new Set(memberships.map((m) => m.tenant_id)).size > 1 && (
             <label>
-              Arbeitsbereich
+              {t("Arbeitsbereich", "Workspace")}
               <select
                 value={tenant}
                 onChange={(e) => {
-                  sessionStorage.setItem(key, e.target.value);
-                  sessionStorage.removeItem(key + ".role");
+                  if (area !== "c") {
+                    sessionStorage.setItem(key, e.target.value);
+                    sessionStorage.removeItem(key + ".role");
+                  }
                   setTenant(e.target.value);
                   setRole("");
                 }}
               >
-                <option value="">Bitte auswählen</option>
+                <option value="">{t("Bitte auswählen", "Select")}</option>
                 {[...new Set(memberships.map((m) => m.tenant_id))].map((id) => (
                   <option key={id} value={id}>
                     {id === "tenant_demo_pilot" ? "XPORTAL" : id}
@@ -289,7 +328,7 @@ export function ExistingCases({ account }: { account: string }) {
           )}
           {admin && ownRoles.length > 1 && (
             <label>
-              Rolle
+              {t("Rolle", "Role")}
               <select value={role} onChange={(e) => {
                 sessionStorage.setItem(key, tenant);
                 sessionStorage.setItem(key + ".role", e.target.value);
@@ -300,7 +339,7 @@ export function ExistingCases({ account }: { account: string }) {
                   .filter((m) => m.role !== "admin")
                   .map((m) => (
                     <option key={m.role} value={m.role}>
-                      {labels[m.role]}
+                      {caseText(labels[m.role])}
                     </option>
                   ))}
               </select>
@@ -309,13 +348,12 @@ export function ExistingCases({ account }: { account: string }) {
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
       {selected && (
         <ReturnToList onClick={() => go("")} />
       )}
       {senior && !selected && queue.length > 0 && (
         <section className="card sheet">
-          <h2>Offene Anfragen</h2>
+          <h2>{t("Offene Anfragen", "Open requests")}</h2>
           {queue.map((c) => (
             <div className="progressline" key={c.id}>
               <span>{c.id}</span>
@@ -334,99 +372,31 @@ export function ExistingCases({ account }: { account: string }) {
                   })
                 }
               >
-                Anfrage übernehmen <ArrowRight size={16} />
+                {t("Anfrage übernehmen", "Claim request")} <ArrowRight size={16} />
               </button>
             </div>
           ))}
         </section>
       )}
-      {tenant && !selected && (
-        <section className="card sheet">
-          <h1>{customer ? "Ihre Aufträge" : "Prüffälle"}</h1>
-          {!rows?.length && (
-            <p>Für diese Ansicht sind keine Aufträge vorhanden.</p>
-          )}
-          <ul className="case-list">
-            {(rows ?? []).map((c) => (
-              <li key={c.id}>
-                <button className="btn" onClick={() => go(c.id)}>
-                  {c.id} ·{" "}
-                  {c.client || c.product || c.service_label || "Prüfauftrag"}{" "}
-                  <ArrowRight size={16} />
-                </button>
-                <span>
-                  {c.step_label}
-                  {!customer && " · " + c.role_label}
-                </span>
-                <small>{c.next_action?.label || c.waiting_for}</small>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {tenant && !selected && customer && (
-        <details className="card sheet">
-          <summary>Neuen Prüfauftrag anfragen</summary>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              void act(async () => {
-                const data = await api<{ id: string }>(
-                  endpoint("/cases"),
-                  "POST",
-                  {
-                    client: f.get("company"),
-                    intake: {
-                      version: 3,
-                      goals: [f.get("goal")],
-                      objective_note: f.get("note"),
-                    },
-                  },
-                );
-                go(data.id);
-              });
-            }}
-          >
-            <label>
-              Unternehmen
-              <input name="company" maxLength={160} required />
-            </label>
-            <label>
-              Prüfleistung
-              <select name="goal">
-                <option>27001 Audit</option>
-                <option>Third-Party-Assessment</option>
-                <option>Lieferantenbewertung</option>
-                <option>NIS2-Reifegrad</option>
-              </select>
-            </label>
-            <label>
-              Anmerkungen
-              <textarea name="note" maxLength={600} />
-            </label>
-            <button className="btn p" disabled={busy}>
-              Prüfauftrag anfragen
-            </button>
-          </form>
-        </details>
-      )}
+      {tenant && !selected && (rows
+        ? <AssessmentList rows={rows} open={go} />
+        : !error && <p className="lbl" role="status">{t("Prüffälle werden geladen …", "Loading cases …")}</p>)}
       {activeCase && result && (
         <>
           <section className="card sheet">
-            <span className="eyebrow">{activeCase.process?.label}</span>
-            <h1>{activeCase.client || activeCase.name || "Ihr Prüfauftrag"}</h1>
+            <span className="eyebrow">{catalog(activeCase.process?.label)}</span>
+            <h1>{activeCase.client || activeCase.name || t("Ihr Prüfauftrag", "Your assessment")}</h1>
             {activeCase.process?.waiting_for && (
-              <p>{activeCase.process.waiting_for}</p>
+              <p>{catalog(activeCase.process.waiting_for)}</p>
             )}
             {activeCase.scope && (
               <>
-                <h2>Prüfumfang</h2>
+                <h2>{t("Prüfumfang", "Scope")}</h2>
                 <p>{activeCase.scope}</p>
               </>
             )}
             {activeCase.exclusions && (
-              <p>Ausgeschlossen: {activeCase.exclusions}</p>
+              <p>{t("Ausgeschlossen:", "Excluded")} {activeCase.exclusions}</p>
             )}
             {personName(activeCase.process?.team?.senior) && (
               <p>

@@ -1,3 +1,5 @@
+import { caseText } from "./caseText";
+import { t } from "./locale";
 import React, { useRef, useState } from "react";
 import type { Anchor } from "./caseTypes";
 
@@ -26,14 +28,14 @@ export function PdfProof({ report }: { report: NonNullable<Anchor["report"]> }) 
     }
   }
   return <details className="proof-details">
-    <summary>{confirmed ? "PDF auf Echtheit prüfen" : "Fingerprint der PDF"}</summary>
+    <summary>{confirmed ? t("PDF auf Echtheit prüfen", "Verify PDF authenticity") : t("Fingerprint der PDF", "PDF fingerprint")}</summary>
     {confirmed && <>
-      <p className="lbl note">Wählen Sie Ihren Bericht aus. Die Datei bleibt auf Ihrem Gerät.</p>
-      <input type="file" accept=".pdf,application/pdf" aria-label="PDF zum Vergleich auswählen"
+      <p className="lbl note">{t("Wählen Sie Ihren Bericht aus. Die Datei bleibt auf Ihrem Gerät.", "Select your report. The file stays on your device.")}</p>
+      <input type="file" accept=".pdf,application/pdf" aria-label={t("PDF zum Vergleich auswählen", "Select PDF to compare")}
         onChange={event => void check(event.target.files?.[0])} />
-      <p role="status">{result}</p>
+      <p role="status">{caseText(result)}</p>
     </>}
     <span className="lbl">SHA-256</span><code>{report.fingerprint}</code>
-    {report.signer && <><span className="lbl">Signierende Wallet</span><code>{report.signer}</code></>}
+    {report.signer && <><span className="lbl">{t("Signierende Wallet", "Signing wallet")}</span><code>{report.signer}</code></>}
   </details>;
 }

@@ -1,9 +1,12 @@
 import PDFDocument from "pdfkit";
+import type { CatalogLanguage } from "../shared/catalogEnglish.ts";
+import { reportText } from "./report-locale.ts";
 
 // The released report of an existing XPORTAL case as the PDF the customer downloads.
 // The portal stores the bytes once; their SHA-256 is the fingerprint the assessor anchors.
 type Review = {
   fulfillment?: string;
+  finding_title?: string;
   finding?: string;
   rationale?: string;
   question_results?: {
@@ -38,13 +41,14 @@ export type ReleasedReport = {
   warning?: string;
 };
 
-export function reportPdf(caseId: string, r: ReleasedReport): Promise<Buffer> {
+export function reportPdf(caseId: string, r: ReleasedReport, language: CatalogLanguage = "de"): Promise<Buffer> {
+  const { t, label, date } = reportText(language);
   const released = r.senior_approved_at || r.at || new Date().toISOString();
   const doc = new PDFDocument({
     size: "A4",
     margin: 52,
     info: {
-      Title: "Prüfbericht " + caseId + " · " + r.id,
+      Title: t("Prüfbericht ", "Assessment report ") + caseId + " · " + r.id,
       Author: r.assessor || "XPORTAL",
       CreationDate: new Date(released),
     },
@@ -70,47 +74,45 @@ export function reportPdf(caseId: string, r: ReleasedReport): Promise<Buffer> {
       .fontSize(11)
       .text(s, { lineGap: 3 })
       .moveDown(0.3);
-  const date = new Intl.DateTimeFormat("de-DE", {
-    dateStyle: "long",
-    timeZone: "Europe/Berlin",
-  }).format(new Date(released));
-
   doc.fillColor("#17643b").font("Helvetica-Bold").fontSize(15).text("XPORTAL");
-  doc.moveDown().fillColor("#102117").fontSize(28).text("Prüfbericht");
+  doc.moveDown().fillColor("#102117").fontSize(28).text(t("Prüfbericht", "Assessment report"));
   body(r.company?.client || r.product || caseId);
   body(
     caseId +
       " · " +
       r.id +
-      " · freigegeben von " +
+      t(" · freigegeben von ", " · approved by ") +
       (r.senior_approved_by || r.assessor || "Senior Assessor") +
-      " am " +
-      date,
+      t(" am ", " on ") +
+      date(released),
   );
-  title("Prüfumfang");
+  title(t("Prüfumfang", "Scope"));
   body(r.scope || "–");
-  if (r.exclusions) body("Ausgeschlossen: " + r.exclusions);
-  if (r.objective) body("Ziel: " + r.objective);
+  if (r.exclusions) body(t("Ausgeschlossen: ", "Exclusions: ") + r.exclusions);
+  if (r.objective) body(t("Ziel: ", "Objective: ") + r.objective);
 
   const names = new Map((r.criteria_snapshot ?? []).map((c) => [c.id, c.title]));
   const reviews = Object.entries(r.reviews ?? {});
-  title("Ergebnis");
+  title(t("Ergebnis", "Results"));
   for (const [id, v] of reviews)
-    body(id + " " + (names.get(id) || "") + " – " + (v.fulfillment || "–"));
+    body(id + " " + label(names.get(id)) + " – " + (label(v.fulfillment) || "–"));
   if (r.open_criteria?.length)
-    body("Nicht bewertet: " + r.open_criteria.join(", "));
+    body(t("Nicht bewertet: ", "Not assessed: ") + r.open_criteria.join(", "));
 
   const recommendations = r.preassessment?.recommendations ?? [];
   if (recommendations.length) {
-    title("Empfehlungen");
-    for (const x of recommendations)
+    title(t("Empfehlungen", "Recommendations"));
+    for (const x of recommendations) {
+      // The service only uses a catalogue title if the assessor supplied no title.
+      const fromCatalog = x.id && x.title === names.get(x.id) && !r.reviews?.[x.id]?.finding_title;
       body(
-        [x.id, x.title].filter(Boolean).join(" ") +
-          (x.priority ? " · " + x.priority : "") +
-          (x.target_date ? " · bis " + x.target_date : "") +
+        [x.id, fromCatalog ? label(x.title) : x.title].filter(Boolean).join(" ") +
+          (x.priority ? " · " + label(x.priority) : "") +
+          (x.target_date ? t(" · bis ", " · due ") + x.target_date : "") +
           "\n" +
           (x.recommendation || ""),
       );
+    }
   }
   for (const [id, v] of reviews) {
     doc.addPage();
@@ -119,33 +121,33 @@ export function reportPdf(caseId: string, r: ReleasedReport): Promise<Buffer> {
       .font("Helvetica-Bold")
       .fontSize(18)
       .fillColor("#102117")
-      .text(names.get(id) || id);
-    title("Bewertung");
-    body(v.fulfillment || "–");
+      .text(label(names.get(id)) || id);
+    title(t("Bewertung", "Assessment"));
+    body(label(v.fulfillment) || "–");
     if (v.question_results?.length) {
       for (const q of v.question_results) {
-        title(q.question);
-        body(q.fulfillment + " · " + q.finding);
+        title(label(q.question));
+        body(label(q.fulfillment) + " · " + q.finding);
         body(q.rationale);
         for (const citation of q.source_quotes ?? []) body(citation.label + " · „" + citation.quote + "“");
-        if (q.evidence_reference) body("Nachweis: " + q.evidence_reference);
-        if (q.knowledge_reference) body("Fundstelle: " + q.knowledge_reference);
-        if (q.recommendation) body("Empfehlung: " + q.recommendation);
+        if (q.evidence_reference) body(t("Nachweis: ", "Evidence: ") + q.evidence_reference);
+        if (q.knowledge_reference) body(t("Fundstelle: ", "Source: ") + q.knowledge_reference);
+        if (q.recommendation) body(t("Empfehlung: ", "Recommendation: ") + q.recommendation);
       }
       continue;
     }
     if (v.finding) {
-      title("Feststellung");
+      title(t("Feststellung", "Finding"));
       body(v.finding);
     }
     if (v.rationale) {
-      title("Begründung");
+      title(t("Begründung", "Rationale"));
       body(v.rationale);
     }
   }
   if (r.warning) {
     doc.moveDown();
-    body(r.warning);
+    body(label(r.warning));
   }
   doc.end();
   return done;

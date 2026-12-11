@@ -9,6 +9,8 @@ const browser = await chromium.launch({
 const page = await browser.newPage();
 const tenant = "tenant_test",
   id = "3PA-2026-011";
+const question = "Gibt es für die geprüfte Organisation verbindliche, freigegebene Regeln zur Informationssicherheit?";
+const translated = "Does the organisation under review have approved, mandatory information security rules?";
 let answers: Record<string, { answer: string; note: string }> = {};
 let revision = 3;
 let active = true;
@@ -32,7 +34,7 @@ function record() {
           id: "K-01",
           title: "Authentisierung",
           subquestions: [
-            { id: "K-01-Q1", question: "Ist MFA aktiv?" },
+            { id: "K-01-Q1", question },
             { id: "K-01-Q2", question: "Sind Ausnahmen dokumentiert?" },
           ],
         },
@@ -90,12 +92,24 @@ try {
   await page.goto(origin + "/?fall=" + id);
   await page.getByLabel("Meine Angaben und die beschriebenen Grenzen stimmen").check();
   await page.getByRole("button", { name: "Angaben bestätigen und starten" }).click();
-  await page.getByRole("heading", { name: "Ist MFA aktiv?" }).waitFor();
+  await page.getByRole("heading", { name: question }).waitFor();
   assert.equal(
     await page.getByRole("button", { name: "Prüfarbeitsplatz öffnen" }).count(),
     0,
   );
-  await page.getByRole("heading", { name: "Ist MFA aktiv?" }).waitFor();
+  await page.locator(".xp-person").click();
+  await page.getByRole("button", {name:"English",exact:true}).click();
+  await page.getByRole("button", {name:"Dark",exact:true}).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("heading", {name:translated}).waitFor({timeout:4000});
+  assert.equal(await page.locator("html").getAttribute("lang"),"en");
+  assert.equal(await page.locator("html").getAttribute("data-theme"),"dark");
+  assert.equal(await page.locator(".xp-role").innerText(),"Company");
+  await page.getByRole("button",{name:/^A\s+Yes$/}).waitFor({timeout:4000});
+  await page.locator(".xp-person").click();
+  await page.getByRole("button", {name:"Deutsch",exact:true}).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("heading", { name: question }).waitFor();
   await page.getByRole("button", { name: /^A\s+Ja$/ }).click();
   await page.getByLabel("Erläuterung").fill("Für die Administratoren aktiv.");
   await page.getByRole("button", { name: "Weiter" }).click();

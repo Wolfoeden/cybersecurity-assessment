@@ -1,3 +1,6 @@
+import { catalog } from "./catalog";
+import { caseText } from "./caseText";
+import { t } from "./locale";
 import React, { useEffect, useState } from "react";
 import { ArrowRight, UserRoundPlus } from "lucide-react";
 import { api, message } from "./api";
@@ -13,20 +16,80 @@ export const assessorTabs = [
   "Prüfspur",
 ] as const;
 export type AssessorTab = (typeof assessorTabs)[number];
-const auditLabels: Record<string, string> = {
-  "process.case_claimed": "Fall übernommen",
-  "process.team_assigned": "Senior zugeordnet",
-  "process.junior_added": "Junior hinzugefügt",
-  "process.team_reassigned": "Team geändert",
-  "questionnaire.prepared": "Fragebogen bereitgestellt",
-  "scope.sent_for_customer_review": "Angebot gesendet",
-  "scope.customer_confirmed": "Angebot angenommen",
-  "tasks.selection_published": "Fragen freigegeben",
-  "task.drafted": "Antwort gespeichert",
-  "task.submitted": "Antwort eingereicht",
-  "process.draft_sent": "Bericht zur Faktenprüfung gesendet",
-  "process.senior_approved": "Bericht freigegeben",
-};
+const auditLabels = (): Record<string, string> => ({
+  "process.case_claimed": t("Fall übernommen", "Case claimed"),
+  "process.team_assigned": t("Senior zugeordnet", "Senior Assessor assigned"),
+  "process.junior_added": t("Junior hinzugefügt", "Junior added"),
+  "process.team_reassigned": t("Team geändert", "Team changed"),
+  "questionnaire.prepared": t("Fragebogen bereitgestellt", "Questionnaire shared"),
+  "scope.sent_for_customer_review": t("Angebot gesendet", "Offer sent"),
+  "scope.customer_confirmed": t("Angebot angenommen", "Offer accepted"),
+  "tasks.selection_published": t("Fragen freigegeben", "Questions released"),
+  "task.drafted": t("Antwort gespeichert", "Answer saved"),
+  "task.submitted": t("Antwort eingereicht", "Answer submitted"),
+  "process.draft_sent": t("Bericht zur Faktenprüfung gesendet", "Report sent for fact-checking"),
+  "process.senior_approved": t("Bericht freigegeben", "Report released"),
+  "case.requested": t("Assessment angefragt", "Assessment requested"),
+  "case.imported": t("Auftrag übernommen", "Assessment imported"),
+  "pilot.acknowledged": t("Pilothinweise bestätigt", "Pilot information acknowledged"),
+  "gate.previewed": t("Vorschau geöffnet", "Preview opened"),
+  "process.order_confirmed": t("Auftrag bestätigt", "Assessment confirmed"),
+  "process.participants_named": t("Ansprechpersonen benannt", "Contacts added"),
+  "process.assessment_started": t("Bewertung begonnen", "Review started"),
+  "process.fact_feedback": t("Faktenprüfung beantwortet", "Fact-check response received"),
+  "process.submitted_to_senior": t("Zur Freigabe vorgelegt", "Submitted for approval"),
+  "process.senior_returned": t("Zur Überarbeitung zurückgegeben", "Returned for revision"),
+  "process.report_delivered": t("Bericht übermittelt", "Report delivered"),
+  "process.customer_decision": t("Kundenentscheidung erfasst", "Customer decision recorded"),
+  "process.measures_entitlement_recorded": t("Tarif für Maßnahmen bestätigt", "Action management plan confirmed"),
+  "process.measures_plan_submitted": t("Maßnahmenplan eingereicht", "Action plan submitted"),
+  "process.measures_portal_activated": t("Maßnahmen freigeschaltet", "Action management enabled"),
+  "process.stopped": t("Auftrag gestoppt", "Assessment stopped"),
+  "scope.assessor_approved": t("Prüfumfang freigegeben", "Scope approved"),
+  "scope.change_requested": t("Änderung des Prüfumfangs angefragt", "Scope change requested"),
+  "scope.customer_input_saved": t("Kundenangaben gespeichert", "Customer details saved"),
+  "scope.customer_input_reviewed": t("Kundenangaben geprüft", "Customer details reviewed"),
+  "scope.editorial_approved": t("Redaktionelle Korrektur freigegeben", "Editorial correction approved"),
+  "scope.feedback_resolved": t("Rückfrage zum Umfang geklärt", "Scope question resolved"),
+  "scope.questionnaire_catalogue_updated": t("Fragenkatalog aktualisiert", "Question catalogue updated"),
+  "scope.reopened": t("Prüfumfang wiedereröffnet", "Scope reopened"),
+  "scope.reopening_undone": t("Wiedereröffnung rückgängig gemacht", "Reopening undone"),
+  "scope.send_withdrawn": t("Versand zurückgezogen", "Offer withdrawn"),
+  "scope.updated": t("Prüfumfang aktualisiert", "Scope updated"),
+  "review.question_decided": t("Frage bewertet", "Question reviewed"),
+  "review.question_drafted": t("Bewertungsentwurf zur Frage gespeichert", "Draft question review saved"),
+  "review.decided": t("Kriterium bewertet", "Criterion reviewed"),
+  "review.drafted": t("Bewertungsentwurf zum Kriterium gespeichert", "Draft criterion review saved"),
+  "evidence.uploaded": t("Nachweis hochgeladen", "Evidence uploaded"),
+  "evidence.extracted": t("Nachweis ausgelesen", "Evidence text extracted"),
+  "source.original_read": t("Original abgerufen", "Original accessed"),
+  "source.ai_read": t("Quelle für Serafin abgerufen", "Source accessed for Serafin"),
+  "task.published": t("Aufgabe veröffentlicht", "Task published"),
+  "task.requested": t("Aufgabe angefordert", "Task requested"),
+  "work_item.created": t("Anfrage erstellt", "Request created"),
+  "work_item.publish": t("Anfrage gesendet", "Request sent"),
+  "work_item.submit": t("Rückmeldung eingereicht", "Reply submitted"),
+  "work_item.verify": t("Nachweis geprüft", "Evidence reviewed"),
+  "work_item.acknowledge": t("Antwort bestätigt", "Reply acknowledged"),
+  "ai.question.approved": t("Frage für Serafin freigegeben", "Question approved for Serafin"),
+  "ai.question.revoked": t("Freigabe der Frage widerrufen", "Question approval revoked"),
+  "ai.source.released": t("Quelle für Serafin freigegeben", "Source approved for Serafin"),
+  "ai.source.revoked": t("Quellenfreigabe widerrufen", "Source approval revoked"),
+  "ai.source.generated": t("Serafin hat die Quelle ausgewertet", "Serafin analysed the source"),
+  "ai.source.adopted": t("Vorschlag zur Quelle übernommen", "Source suggestion applied"),
+  "ai.scope.generated": t("Prüfumfang mit Serafin entworfen", "Scope drafted with Serafin"),
+  "ai.scope.reviewed": t("Prüfumfang mit Serafin geprüft", "Scope reviewed with Serafin"),
+  "ai.evaluation.preview": t("OpenAI-Vorschau erstellt", "OpenAI preview created"),
+  "ai.evaluation.run": t("Serafin-Auswertung erstellt", "Serafin analysis generated"),
+  "ai.evaluation.adopted": t("Serafin-Auswertung übernommen", "Serafin analysis applied"),
+  "ai.draft.created": t("Serafin-Entwurf erstellt", "Serafin draft created"),
+  "ai.chat.run": t("Serafin im Chat gefragt", "Serafin asked in chat"),
+  "ai.assistant.run": t("Serafin aufgerufen", "Serafin used"),
+  "change_impact.needs_review": t("Änderung erfordert Prüfung", "Change requires review"),
+  "cycle.requested": t("Folgeprüfung angefragt", "Follow-up requested"),
+  "cycle.followed_up": t("Folgeprüfung angelegt", "Follow-up created"),
+  "ux.feedback": t("Feedback gesendet", "Feedback sent"),
+});
 type Endpoint = (path: string) => string;
 type Person = { name: string; email: string };
 type AuditItem = { id: string; at: string; action: string; details?: string };
@@ -48,10 +111,10 @@ export function AssessorDetails({
     const tasks = (c.tasks ?? []).filter((task) => task.status !== "Entwurf");
     return (
       <section className="card sheet assessor-detail">
-        <h2>Freigegebene Fragen</h2>
+        <h2>{t("Freigegebene Fragen", "Released questions")}</h2>
         {!tasks.length && (
           <p>
-            Die Fragen erscheinen hier, sobald der Kunde den Prüfumfang bestätigt hat.
+            {t("Die Fragen erscheinen hier, sobald der Kunde den Prüfumfang bestätigt hat.", "Questions will appear here once the customer confirms the scope.")}
           </p>
         )}
         {tasks.map((task) => {
@@ -61,20 +124,20 @@ export function AssessorDetails({
           return (
             <details key={task.id}>
               <summary>
-                {criterion?.title || task.criterion_id}
-                <span className="chip mute">{task.status}</span>
+                {catalog(criterion?.title) || task.criterion_id}
+                <span className="chip mute">{caseText(task.status)}</span>
               </summary>
               {(criterion?.subquestions ?? []).map((q) => {
                 const answer = task.sub_answers?.[q.id];
                 return (
                   <div key={q.id} className="block">
-                    <strong>{q.question}</strong>
+                    <strong>{catalog(q.question)}</strong>
                     {q.norm_element && (
-                      <span className="lbl">{q.norm_element}</span>
+                      <span className="lbl">{catalog(q.norm_element)}</span>
                     )}
                     {answer?.answer && (
                       <p>
-                        {answer.answer}
+                        {caseText(answer.answer)}
                         {answer.note ? " · " + answer.note : ""}
                       </p>
                     )}
@@ -90,19 +153,19 @@ export function AssessorDetails({
   if (tab === "Nachweise")
     return (
       <section className="card sheet assessor-detail">
-        <h2>Nachweise</h2>
+        <h2>{t("Nachweise", "Evidence")}</h2>
         {!c.evidence?.length && (
-          <p>Für diesen Fall wurden noch keine Nachweise angefügt.</p>
+          <p>{t("Für diesen Fall wurden noch keine Nachweise angefügt.", "No evidence has been attached to this case yet.")}</p>
         )}
         {c.evidence?.map((file) => (
           <div className="assessor-meta-row" key={file.id}>
             <strong>{file.name}</strong>
-            <span>{file.status}</span>
+            <span>{caseText(file.status)}</span>
           </div>
         ))}
         {c.evidence?.length ? (
           <button className="btn q" onClick={workspace}>
-            Originale und Nachweisprüfung <ArrowRight size={16} />
+            {t("Originale und Nachweisprüfung", "Original files and evidence review")} <ArrowRight size={16} />
           </button>
         ) : null}
       </section>
@@ -111,6 +174,7 @@ export function AssessorDetails({
 }
 
 function Audit({ id, endpoint }: { id: string; endpoint: Endpoint }) {
+  const labels = auditLabels();
   const [events, setEvents] = useState<AuditItem[] | null>(null),
     [error, fail] = useState("");
   const url = endpoint("/cases/" + id + "/audit");
@@ -129,25 +193,25 @@ function Audit({ id, endpoint }: { id: string; endpoint: Endpoint }) {
   }, [url]);
   return (
     <section className="card sheet assessor-detail">
-      <h2>Prüfspur</h2>
+      <h2>{t("Prüfspur", "Audit trail")}</h2>
       {error ? (
         <p role="alert">{error}</p>
       ) : !events ? (
-        <p role="status">Prüfspur wird geladen …</p>
+        <p role="status">{t("Prüfspur wird geladen …", "Loading audit trail …")}</p>
       ) : !events.length ? (
-        <p>Es gibt noch keine Einträge.</p>
+        <p>{t("Es gibt noch keine Einträge.", "No entries yet.")}</p>
       ) : (
         <ol className="assessor-audit">
           {[...events].reverse().map((e) => (
             <li key={e.id}>
               <time dateTime={e.at}>
-                {new Date(e.at).toLocaleString("de-DE", {
+                {new Date(e.at).toLocaleString(t("de-DE", "en-GB"), {
                   dateStyle: "short",
                   timeStyle: "short",
                 })}
               </time>
               <div>
-                <strong>{auditLabels[e.action] || e.action}</strong>
+                <strong>{Object.hasOwn(labels, e.action) ? labels[e.action] : e.action}</strong>
                 {e.details && <p>{e.details}</p>}
               </div>
             </li>
@@ -239,7 +303,7 @@ export function AssessorTeam({
   return (
     <section className="card sheet assessor-team">
       <div className="split">
-        <h2>Prüfteam</h2>
+        <h2>{t("Prüfteam", "Assessment team")}</h2>
         {canEdit && !editing && (
           <button
             className="btn q"
@@ -247,17 +311,17 @@ export function AssessorTeam({
             onClick={() => void begin()}
           >
             <UserRoundPlus size={16} />{" "}
-            {admin ? "Team zuordnen" : "Junior hinzufügen"}
+            {admin ? t("Team zuordnen", "Assign team") : t("Junior hinzufügen", "Add junior")}
           </button>
         )}
       </div>
       <div className="assessor-meta-row">
-        <span>Senior</span>
-        <strong>{senior || "Noch nicht zugeordnet"}</strong>
+        <span>Senior Assessor</span>
+        <strong>{senior || t("Noch nicht zugeordnet", "Unassigned")}</strong>
       </div>
       {junior && (
         <div className="assessor-meta-row">
-          <span>Junior</span>
+          <span>Junior Consultant</span>
           <strong>{junior}</strong>
         </div>
       )}
@@ -277,7 +341,7 @@ export function AssessorTeam({
                 value={seniorChoice}
                 onChange={(e) => setSenior(e.target.value)}
               >
-                <option value="">Bitte auswählen</option>
+                <option value="">{t("Bitte auswählen", "Select")}</option>
                 {staff?.senior.map((email) => (
                   <option key={email}>{email}</option>
                 ))}
@@ -286,13 +350,13 @@ export function AssessorTeam({
           )}
           {(!admin || senior) && (
             <label>
-              {admin ? "Junior (optional)" : "Name oder E-Mail suchen"}
+              {admin ? t("Junior (optional)", "Junior (optional)") : t("Name oder E-Mail suchen", "Search by name or email")}
               {admin ? (
                 <select
                   value={juniorChoice}
                   onChange={(e) => setJunior(e.target.value)}
                 >
-                  <option value="">Kein Junior</option>
+                  <option value="">{t("Kein Junior", "No junior")}</option>
                   {staff?.junior.map((email) => (
                     <option key={email}>{email}</option>
                   ))}
@@ -317,7 +381,7 @@ export function AssessorTeam({
             </label>
           )}
           {!admin && !candidates.length && (
-            <p>Für diesen Fall ist derzeit kein Junior verfügbar.</p>
+            <p>{t("Für diesen Fall ist derzeit kein Junior verfügbar.", "No junior is currently available for this case.")}</p>
           )}
           <div className="pillrow">
             <button
@@ -329,10 +393,10 @@ export function AssessorTeam({
                   : !candidates.some((p) => p.email === juniorChoice))
               }
             >
-              {admin ? "Zuordnung speichern" : "Hinzufügen"}
+              {admin ? t("Zuordnung speichern", "Save assignment") : t("Hinzufügen", "Add")}
             </button>
             <button type="button" className="btn q" onClick={() => edit(false)}>
-              Abbrechen
+              {t("Abbrechen", "Cancel")}
             </button>
           </div>
         </form>

@@ -1,0 +1,47 @@
+/* Keep the question form, documents and case list on the same visual scale. */
+.xp-assessment {
+  --bg:var(--xp-page); --panel:var(--xp-panel); --panel2:var(--xp-hover);
+  --line:var(--xp-edge); --line2:var(--xp-control); --muted:var(--xp-sub);
+  --ink:var(--xp-ink); --brand:var(--xp-action); --on-brand:var(--xp-on);
+  --brand-text:var(--xp-action); --brand-soft:var(--xp-tint); --shadow:var(--xp-shadow);
+}
+.xp-assessment main.xp-content{display:flex;flex-direction:column;gap:18px;margin-top:24px}
+.xp-assessment main.xp-content:has(>.xp-banner){margin-top:0}
+.xp-assessment #case-navigation:empty,.xp-assessment .assessment-select:empty{display:none}
+.xp-assessment #case-navigation:has(button){display:flex;align-items:center}
+.xp-assessment #case-navigation .btn{min-height:32px;padding:4px 0}
+.xp-assessment .xp-banner{padding-bottom:6px;min-height:124px}
+.xp-assessment .assessment-select:has(select){margin-top:20px;align-self:flex-end}
+.xp-assessment .assessment-select:has(select)+.xp-banner{padding-top:0;min-height:62px}
+.xp-assessment .card{border-radius:var(--xp-radius);box-shadow:var(--xp-shadow)}
+.xp-assessment .sheet{padding:clamp(18px,2.4vw,28px)}
+.xp-assessment .sheet .caselist{margin:0;gap:0}
+.xp-assessment .caselist li+li{border-top:1px solid var(--xp-line)}
+.xp-assessment .caserow{border:0;border-radius:10px;padding:17px 12px;text-align:left;overflow-wrap:anywhere;gap:14px}
+.xp-assessment .caserow:hover{background:var(--xp-hover)}
+.xp-assessment .caserow>span:first-child{margin-right:auto;gap:4px}
+.xp-assessment .caserow strong{font:600 17px/1.3 Geist,sans-serif;letter-spacing:-.025em}
+.xp-assessment .caserow small{font-size:14px;color:var(--xp-action)}
+.xp-assessment .caserow .chip{flex-shrink:0;max-width:38%;text-align:left;white-space:normal}
+.xp-assessment .caserow .mono{font-size:12px}
+.xp-assessment .xp-assessment-request form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.xp-assessment .xp-assessment-request label:has(textarea),.xp-assessment .xp-assessment-request .actions{grid-column:1/-1}
+.xp-assessment .xp-assessment-list{padding-block:10px}
+.xp-assessment .xp-assessment-list>p{padding:14px 0}
+.xp-assessment .btn{font-size:14px}
+.xp-assessment :is(input,textarea,select){border-radius:10px}
+.xp-assessment main :is(h1,h2,h3,p,label,button,summary,dd){overflow-wrap:anywhere}
+.xp-assessment main :is(.sheet,.columns,.card,.form,.pagehead)>*{min-width:0}
+.xp-assessment main:has(.entry){margin-top:32px}
+.xp-assessment .entry-role{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border:1px solid var(--line);border-radius:24px}
+.xp-assessment .entry-role button{border:0;border-radius:20px;min-height:40px;padding:4px;background:transparent;color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.xp-assessment .entry-role button[aria-pressed=true]{background:var(--brand);color:var(--on-brand)}
+@media (max-width:735px){
+  .xp-assessment .xp-assessment-request form{grid-template-columns:1fr}
+  .xp-assessment .caserow{padding:15px 0;gap:8px}
+  .xp-assessment .caserow strong{font-size:16px}
+  .xp-assessment .caserow .chip{display:none}
+  .xp-assessment .xp-banner{min-height:auto;flex-wrap:wrap}
+  .xp-assessment .xp-banner h1{width:100%}
+  .xp-assessment main.xp-content{gap:14px}
+}

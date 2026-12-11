@@ -1,3 +1,6 @@
+import { catalog } from "./catalog";
+import { caseText } from "./caseText";
+import { t } from "./locale";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -145,12 +148,12 @@ export function Questionnaire({
       return;
     }
     if (file.size > 8000 || !file.name.toLowerCase().endsWith(".txt")) {
-      setError("Bitte eine TXT-Datei bis 8 KB wählen.");
+      setError(t("Bitte eine TXT-Datei bis 8 KB wählen.", "Select a TXT file up to 8 KB."));
       return;
     }
     const text = await file.text();
     if (!text.trim() || text.includes("\0")) {
-      setError("Bitte einen lesbaren Textnachweis wählen.");
+      setError(t("Bitte einen lesbaren Textnachweis wählen.", "Select a readable text file."));
       return;
     }
     edit({ ...current.current, evidence: { name: file.name, text } });
@@ -169,15 +172,15 @@ export function Questionnaire({
       <div className="progressline">
         <span className="ink">
           {page === "question"
-            ? q.topic
+            ? catalog(q.topic)
             : page === "summary"
-              ? "Abschluss"
-              : "Fragebogen"}
+              ? t("Abschluss", "Finish")
+              : t("Fragebogen", "Questionnaire")}
         </span>
         <span>
           {page === "question"
-            ? "Frage " + (index + 1) + " von " + questions.length
-            : answered + " von " + questions.length + " beantwortet"}
+            ? t("Frage ", "Question ") + (index + 1) + t(" von ", " of ") + questions.length
+            : answered + t(" von ", " of ") + questions.length + t(" beantwortet", " answered")}
         </span>
       </div>
       <div className="bars" aria-hidden="true">
@@ -188,7 +191,7 @@ export function Questionnaire({
           return (
             <i
               key={topic}
-              title={topic}
+              title={catalog(topic)}
               className={here ? "active" : ""}
               style={{
                 flexGrow: set.length,
@@ -205,15 +208,15 @@ export function Questionnaire({
               <span className="eyebrow">{c.name}</span>
               <h1>
                 {page === "pause"
-                  ? "Zwischenstand gespeichert"
+                  ? t("Zwischenstand gespeichert", "Progress saved")
                   : Object.keys(c.answers).length
-                    ? "Willkommen zurück."
-                    : "Eine Frage nach der anderen."}
+                    ? t("Willkommen zurück.", "Welcome back.")
+                    : t("Eine Frage nach der anderen.", "One question at a time.")}
               </h1>
               <p>
                 {page === "pause"
-                  ? "Ihre Angaben sind im Fall gespeichert. Sie können das Fenster schließen und sich später erneut anmelden."
-                  : "Sie können jederzeit zurückgehen und Antworten ändern. Alles wird automatisch gespeichert."}
+                  ? t("Ihre Angaben sind im Fall gespeichert. Sie können das Fenster schließen und sich später erneut anmelden.", "Your answers are saved in the case. You can close this window and sign in again later.")
+                  : t("Sie können jederzeit zurückgehen und Antworten ändern. Alles wird automatisch gespeichert.", "You can go back and change your answers at any time. Changes are saved automatically.")}
               </p>
               <div className="actions column">
                 {consent && page === "welcome" && (
@@ -236,29 +239,29 @@ export function Questionnaire({
                   }
                   onClick={start}
                 >
-                  {Object.keys(c.answers).length ? "Fortsetzen" : "Los geht’s"}
+                  {Object.keys(c.answers).length ? t("Fortsetzen", "Continue") : t("Los geht’s", "Start")}
                   <ArrowRight />
                 </button>
               </div>
             </>
           ) : page === "summary" ? (
             <>
-              <span className="eyebrow">Fragebogen · Abschluss</span>
-              <h1>Ihre Antworten prüfen</h1>
+              <span className="eyebrow">{t("Fragebogen · Abschluss", "Questionnaire · Finish")}</span>
+              <h1>{t("Ihre Antworten prüfen", "Review your answers")}</h1>
               <div className="summarylist">
                 {questions.map((v, i) => (
                   <div className="summaryrow" key={v.id}>
                     <div>
                       <span className="lbl mono">{v.id}</span>
-                      <strong>{v.title}</strong>
+                      <strong>{catalog(v.title)}</strong>
                       <p>
-                        {c.answers[v.id]?.choice || "Offen"} ·{" "}
+                        {catalog(caseText(c.answers[v.id]?.choice)) || t("Offen", "Open")} ·{" "}
                         {c.answers[v.id]?.evidence?.name ||
-                          "Kein Nachweis angefügt"}
+                          t("Kein Nachweis angefügt", "No evidence attached")}
                       </p>
                     </div>
                     <button className="btn q" onClick={() => move(i)}>
-                      Bearbeiten
+                      {t("Bearbeiten", "Edit")}
                     </button>
                   </div>
                 ))}
@@ -283,7 +286,7 @@ export function Questionnaire({
                     )
                   }
                 >
-                  Antworten einreichen <ArrowRight />
+                  {t("Antworten einreichen", "Submit answers")} <ArrowRight />
                 </button>
               </div>
             </>
@@ -291,7 +294,7 @@ export function Questionnaire({
             <>
               <div className="pillrow">
                 <span className="chip mute mono">{q.id}</span>
-                {q.source && <span className="chip mute">{q.source}</span>}
+                {q.source && <span className="chip mute">{catalog(q.source)}</span>}
                 <span className="spacer" />
                 {!persistence && (
                   <button
@@ -300,13 +303,13 @@ export function Questionnaire({
                     onClick={() => edit({ ...draft, marked: !draft.marked })}
                   >
                     <Bookmark fill={draft.marked ? "currentColor" : "none"} />
-                    {draft.marked ? "Gemerkt" : "Merken"}
+                    {draft.marked ? t("Gemerkt", "Bookmarked") : t("Merken", "Bookmark")}
                   </button>
                 )}
               </div>
-              <h1 className="question">{q.title}</h1>
+              <h1 className="question">{catalog(q.title)}</h1>
               <fieldset disabled={busy}>
-                <legend className="sr">Antwort wählen</legend>
+                <legend className="sr">{t("Antwort wählen", "Select an answer")}</legend>
                 {(persistence?.choices ?? options).map((s, i) => (
                   <button
                     type="button"
@@ -316,12 +319,12 @@ export function Questionnaire({
                     onClick={() => edit({ ...draft, choice: s })}
                   >
                     <span className="key">{String.fromCharCode(65 + i)}</span>
-                    {s}
+                    {persistence ? caseText(s) : catalog(s)}
                     {s === draft.choice && <Check className="end" />}
                   </button>
                 ))}
                 <label className="field">
-                  Erläuterung{" "}
+                  {t("Erläuterung", "Explanation")}{" "}
                   <textarea
                     maxLength={persistence ? 1600 : 2000}
                     value={draft.note}
@@ -338,7 +341,7 @@ export function Questionnaire({
                   }
                 >
                   <ArrowLeft />
-                  Zurück
+                  {t("Zurück", "Back")}
                 </button>
                 <button
                   className="btn p"
@@ -351,7 +354,7 @@ export function Questionnaire({
                     )
                   }
                 >
-                  Weiter <ArrowRight />
+                  {t("Weiter", "Next")} <ArrowRight />
                 </button>
               </div>
             </>
@@ -362,32 +365,32 @@ export function Questionnaire({
           {page === "question" ? (
             <>
               <div className="split">
-                <h2>Nachweis</h2>
+                <h2>{t("Nachweis", "Evidence")}</h2>
                 <span className="chip mute">
-                  {draft.evidence ? "Angefügt" : "Optional"}
+                  {draft.evidence ? t("Angefügt", "Attached") : "Optional"}
                 </span>
               </div>
               {q.example && (
                 <div className="example">
                   <span className="lbl">
-                    Beispiel · so sieht ein guter Nachweis aus
+                    {t("Beispiel · so sieht ein guter Nachweis aus", "Example · What good evidence looks like")}
                   </span>
                   <FileText size={38} />
-                  <strong>{q.example}</strong>
+                  <strong>{catalog(q.example)}</strong>
                 </div>
               )}
               {q.guidance && (
                 <div className="block">
-                  <span className="lbl">Darum fragen wir</span>
-                  <p className="prose">{q.guidance}</p>
+                  <span className="lbl">{t("Darum fragen wir", "Why we ask")}</span>
+                  <p className="prose">{catalog(q.guidance)}</p>
                 </div>
               )}
               {q.points.length > 0 && (
                 <>
-                  <h3>Darauf achten wir</h3>
+                  <h3>{t("Darauf achten wir", "What we check")}</h3>
                   <ol>
                     {q.points.map((p) => (
-                      <li key={p}>{p}</li>
+                      <li key={p}>{catalog(p)}</li>
                     ))}
                   </ol>
                 </>
@@ -396,15 +399,15 @@ export function Questionnaire({
                 <Paperclip />
                 <span>
                   {draft.evidence?.name ||
-                    "Datei hierher ziehen oder auswählen"}
+                    t("Datei hierher ziehen oder auswählen", "Drop or select a file")}
                   <small>
                     {persistence?.attach
-                      ? "PDF, DOCX oder TXT · bis 10 MB"
-                      : "TXT · bis 8 KB"}
+                      ? t("PDF, DOCX oder TXT · bis 10 MB", "PDF, DOCX or TXT · up to 10 MB")
+                      : t("TXT · bis 8 KB", "TXT · up to 8 KB")}
                   </small>
                 </span>
                 <input
-                  aria-label="Nachweis anfügen"
+                  aria-label={t("Nachweis anfügen", "Attach evidence")}
                   type="file"
                   accept={
                     persistence?.attach ? ".pdf,.docx,.txt" : ".txt,text/plain"
@@ -422,7 +425,7 @@ export function Questionnaire({
                   disabled={busy}
                   onClick={() => edit({ ...draft, evidence: null })}
                 >
-                  Nachweis entfernen
+                  {t("Nachweis entfernen", "Remove evidence")}
                 </button>
               )}
               <div className="foot">
@@ -432,14 +435,14 @@ export function Questionnaire({
                   onClick={() => act(() => show("pause"))}
                 >
                   <Pause />
-                  Später fortsetzen
+                  {t("Später fortsetzen", "Continue later")}
                 </button>
-                <span role="status">{status}</span>
+                <span role="status">{caseText(status)}</span>
               </div>
             </>
           ) : (
             <>
-              <span className="lbl">Ihre Themen</span>
+              <span className="lbl">{t("Ihre Themen", "Your topics")}</span>
               <div className="topics">
                 {topics.map((topic) => {
                   const set = questions.filter((v) => v.topic === topic);
@@ -450,7 +453,7 @@ export function Questionnaire({
                       key={topic}
                     >
                       <CheckCircle2 />
-                      {topic}
+                      {catalog(topic)}
                     </div>
                   );
                 })}
@@ -458,8 +461,8 @@ export function Questionnaire({
               <div className="foot stack">
                 <span className="num">{open}</span>
                 <small>
-                  {open === 1 ? "Frage offen" : "Fragen offen"} · {c.senior}{" "}
-                  bewertet Ihre Antworten und gibt den Bericht frei.
+                  {open === 1 ? t("Frage offen", "question left") : t("Fragen offen", "questions left")} · {c.senior}{" "}
+                  {t("bewertet Ihre Antworten und gibt den Bericht frei.", "will review your answers and approve the report.")}
                 </small>
               </div>
             </>

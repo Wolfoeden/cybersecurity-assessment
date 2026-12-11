@@ -1,3 +1,4 @@
+import { language, t } from "./locale";
 export function tabId(): string {
   let tab = sessionStorage.getItem("portal.tab");
   if (!tab) {
@@ -20,6 +21,7 @@ export function setActor(id: string) {
 export function portalHeaders(): Record<string, string> {
   return {
     "X-Portal-Tab": tabId(),
+    "X-Portal-Language": language(),
     ...(actorId ? { "X-Portal-Actor": actorId } : {}),
   };
 }
@@ -40,11 +42,19 @@ export async function api<T>(
   });
   const data = await r.json();
   if (!r.ok)
-    throw Object.assign(new Error(data.error || "Anfrage fehlgeschlagen."), {
+    throw Object.assign(new Error(await apiError(data.error)), {
       status: r.status,
     });
   return data;
 }
+export async function apiError(value: unknown) {
+  if (typeof value !== "string" || !value) return t("Anfrage fehlgeschlagen.", "Request failed.");
+  if (language() === "de") return value;
+  const { englishError } = await import("./assessmentErrors");
+  return englishError(value);
+}
 export function message(e: unknown) {
-  return e instanceof Error ? e.message : "Anfrage fehlgeschlagen.";
+  if (e instanceof TypeError && e.message === "Failed to fetch")
+    return t("Verbindung fehlgeschlagen. Prüfen Sie Ihre Internetverbindung.", "Unable to connect. Check your internet connection.");
+  return e instanceof Error ? e.message : t("Anfrage fehlgeschlagen.", "Request failed.");
 }
