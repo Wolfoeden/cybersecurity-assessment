@@ -170,7 +170,11 @@ export function ExistingCases() {
         />
       </>
     );
-  if (selected && result && result.viewer.case_role === "senior")
+  if (
+    selected &&
+    result &&
+    ["senior", "junior", "team"].includes(result.viewer.case_role)
+  )
     return (
       <>
         <button className="btn q" onClick={() => go("")}>
@@ -229,18 +233,20 @@ export function ExistingCases() {
     );
   return (
     <>
-      <div className="progressline">
-        <span>{selected ? "Auftrag · " + selected : "Meine Prüfaufträge"}</span>
-        {canOpenWorkspace && (
-          <button
-            className="btn q"
-            disabled={busy}
-            onClick={() => void workspace()}
-          >
-            Prüfarbeitsplatz öffnen <ArrowRight size={16} />
-          </button>
-        )}
-      </div>
+      {selected && canOpenWorkspace && (
+        <div className="progressline">
+          <span>Auftrag · {selected}</span>
+          {canOpenWorkspace && (
+            <button
+              className="btn q"
+              disabled={busy}
+              onClick={() => void workspace()}
+            >
+              Prüfarbeitsplatz öffnen <ArrowRight size={16} />
+            </button>
+          )}
+        </div>
+      )}
       {ready && memberships.length > 0 && (
         <div className="assessment-select">
           {new Set(memberships.map((m) => m.tenant_id)).size > 1 && (
@@ -286,6 +292,33 @@ export function ExistingCases() {
           <ArrowLeft size={16} /> Alle Fälle
         </button>
       )}
+      {senior && !selected && queue.length > 0 && (
+        <section className="card sheet">
+          <h2>Offene Anfragen</h2>
+          {queue.map((c) => (
+            <div className="progressline" key={c.id}>
+              <span>{c.id}</span>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  void act(async () => {
+                    const claimed = await api<CaseResult>(
+                      endpoint("/cases/" + c.id + "/claim"),
+                      "POST",
+                      {},
+                    );
+                    go(c.id);
+                    open(claimed);
+                  })
+                }
+              >
+                Übernehmen und Angebot erstellen <ArrowRight size={16} />
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
       {tenant && !selected && (
         <section className="card sheet">
           <h1>{customer ? "Ihre Aufträge" : "Prüffälle"}</h1>
@@ -308,32 +341,6 @@ export function ExistingCases() {
               </li>
             ))}
           </ul>
-        </section>
-      )}
-      {senior && !selected && queue.length > 0 && (
-        <section className="card sheet">
-          <h2>Offene Anfragen</h2>
-          {queue.map((c) => (
-            <div className="progressline" key={c.id}>
-              <span>{c.id}</span>
-              <button
-                className="btn"
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    await api(
-                      endpoint("/cases/" + c.id + "/claim"),
-                      "POST",
-                      {},
-                    );
-                    go(c.id);
-                  })
-                }
-              >
-                Anfrage öffnen <ArrowRight size={16} />
-              </button>
-            </div>
-          ))}
         </section>
       )}
       {tenant && !selected && customer && (

@@ -1,5 +1,18 @@
 import React, { useEffect, useState } from "react";
-import { ArrowRight, Check, Clock, FileText, Send, UserRound } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Clock,
+  FileText,
+  Send,
+  UserRound,
+} from "lucide-react";
+import {
+  AssessorDetails,
+  AssessorTeam,
+  assessorTabs,
+  type AssessorTab,
+} from "./AssessorDetails";
 import { api, message } from "./api";
 import type { Anchor, CaseResult } from "./caseTypes";
 import { explorer, short, signAndSend, wallets, WalletPick } from "./Wallet";
@@ -10,12 +23,16 @@ type Staff = CaseResult["case"] & {
   services?: string[];
   order_message?: string;
   intake_input?: {
-    requested_goals?: string[];
-    requested_topics?: string[];
+    requested_goals?: string | string[];
+    requested_topics?: string | string[];
     customer_objective?: string;
     customer_scope?: string;
   };
-  scope_feedback?: { status: string; message?: string; proposed_scope?: string }[];
+  scope_feedback?: {
+    status: string;
+    message?: string;
+    proposed_scope?: string;
+  }[];
 };
 const PHASES = ["Anfrage", "Angebot", "Fragen", "Bewertung", "Bericht"];
 const inDays = (n: number) =>
@@ -24,21 +41,47 @@ const inDays = (n: number) =>
 function stateOf(c: Staff) {
   const step = c.process?.step ?? "";
   const scope = c.scope_review_status ?? "";
+  if (step === "beteiligte" && scope === "fachlich_freigegeben")
+    return "participants";
   if (step === "gestoppt") return "stopped";
-  if (["senior_pruefung", "freigegeben", "bericht_uebermittelt", "abgeschlossen"].includes(step))
+  if (step === "faktenpruefung") return "facts";
+  if (["bericht_uebermittelt", "abgeschlossen"].includes(step))
+    return "delivered";
+  if (
+    [
+      "senior_pruefung",
+      "freigegeben",
+      "bericht_uebermittelt",
+      "abgeschlossen",
+    ].includes(step)
+  )
     return "release";
   if (["auftrag_eingegangen", "beteiligte", "erhebung"].includes(step)) {
-    if (["", "entwurf", "aenderung_angefordert"].includes(scope)) return "offer";
+    if (["", "entwurf", "aenderung_angefordert"].includes(scope))
+      return "offer";
     if (scope === "zur_kundenpruefung") return "sent";
     if (scope === "kundenbestaetigt") return "accepted";
-    if (step === "erhebung" && (c.tasks ?? []).some((t) => t.status === "eingereicht"))
+    if (
+      step === "erhebung" &&
+      (c.tasks ?? []).some((t) => t.status === "eingereicht")
+    )
       return "review";
     return "questions";
   }
   return "review";
 }
 const phaseOf = (s: string) =>
-  ({ offer: 0, sent: 1, accepted: 1, questions: 2, review: 3, release: 4 })[s] ?? 0;
+  ({
+    offer: 0,
+    sent: 1,
+    accepted: 1,
+    questions: 2,
+    review: 3,
+    facts: 3,
+    participants: 1,
+    release: 4,
+    delivered: 4,
+  })[s] ?? 0;
 
 export function AssessorCase({
   result,
@@ -56,7 +99,19 @@ export function AssessorCase({
   const [busy, lock] = useState(false),
     [error, fail] = useState(""),
     [notice, inform] = useState(""),
-    [editing, edit] = useState(false);
+    [editing, edit] = useState(false),
+    [tab, selectTab] = useState<AssessorTab>("Übersicht");
+  const senior = result.viewer.case_role === "senior";
+  const canRelease = senior && ["release", "delivered"].includes(state);
+  const published = (c.tasks ?? []).filter((t) => t.status !== "Entwurf");
+  const submitted = published.filter((t) =>
+    ["eingereicht", "geprüft"].includes(t.status),
+  ).length;
+  const canStart =
+    senior &&
+    c.process?.step === "erhebung" &&
+    !!published.length &&
+    submitted === published.length;
   async function act(work: () => Promise<void>, done: string) {
     lock(true);
     fail("");
@@ -76,7 +131,7 @@ export function AssessorCase({
     setResult(await api<CaseResult>(endpoint("/cases/" + c.id)));
   // While the customer is on the move, the page refreshes itself.
   useEffect(() => {
-    if (!["sent", "questions"].includes(state)) return;
+    if (!["sent", "questions", "facts", "participants"].includes(state)) return;
     const id = setInterval(() => void reload().catch(() => {}), 20000);
     return () => clearInterval(id);
   }, [state, c.id]);
@@ -92,8 +147,14 @@ export function AssessorCase({
       )}
     </>
   );
-  const next =
-    state === "offer"
+  const next = !senior
+    ? {
+        mine: false,
+        text:
+          c.process?.waiting_for ||
+          "Der zugeordnete Senior verantwortet die Freigabe.",
+      }
+    : state === "offer"
       ? { mine: true, text: "Prüfumfang festlegen und Angebot senden" }
       : state === "sent"
         ? { mine: false, text: "Angebot liegt beim Kunden" }
@@ -105,7 +166,13 @@ export function AssessorCase({
               ? { mine: true, text: "Antworten bewerten" }
               : state === "release"
                 ? { mine: true, text: "Bericht freigeben" }
-                : { mine: false, text: "Auftrag gestoppt" };
+                : state === "participants"
+                  ? { mine: false, text: "Kunde ergänzt die Ansprechperson" }
+                  : state === "facts"
+                    ? { mine: false, text: "Kunde prüft die Feststellungen" }
+                    : state === "delivered"
+                      ? { mine: false, text: "Bericht wurde übermittelt" }
+                      : { mine: false, text: "Auftrag gestoppt" };
   return (
     <>
       <div className="pagehead">
@@ -122,9 +189,6 @@ export function AssessorCase({
             ))}
           </div>
         </div>
-        <button className="btn q" disabled={busy} onClick={workspace}>
-          Prüfarbeitsplatz <ArrowRight size={16} />
-        </button>
       </div>
       <ol className="phasebar" aria-label="Ablauf">
         {PHASES.map((p, i) => (
@@ -138,16 +202,47 @@ export function AssessorCase({
           </li>
         ))}
       </ol>
+      <nav className="assessor-tabs" aria-label="Fallbereiche">
+        {assessorTabs.map((item) => (
+          <button
+            type="button"
+            className="btn q"
+            key={item}
+            aria-current={tab === item ? "page" : undefined}
+            onClick={() => selectTab(item)}
+          >
+            {item}
+          </button>
+        ))}
+      </nav>
       <div className={"card nextstep" + (next.mine ? "" : " wait")}>
         <span className="dot">{next.mine ? <UserRound /> : <Clock />}</span>
         <div>
           <span className="lbl">
-            {next.mine ? "Nächster Schritt · Sie sind dran" : "Im Moment beim Kunden"}
+            {next.mine ? "Sie sind dran" : "Aktueller Stand"}
           </span>
           <strong>{next.text}</strong>
         </div>
       </div>
-      {state === "offer" || editing ? (
+      {tab !== "Übersicht" ? (
+        tab === "Bericht" && canRelease ? (
+          <Release
+            c={c}
+            endpoint={endpoint}
+            busy={busy}
+            act={act}
+            reload={reload}
+            status={status}
+          />
+        ) : (
+          <AssessorDetails
+            tab={tab}
+            result={result}
+            endpoint={endpoint}
+            workspace={workspace}
+          />
+        )
+      ) : senior && (state === "offer" || editing) ? (
         <OfferForm
           c={c}
           busy={busy}
@@ -157,23 +252,50 @@ export function AssessorCase({
             void act(async () => {
               setResult(await post("/offer/" + c.id, f));
               edit(false);
-            }, "Angebot gesendet. Nimmt der Kunde an, sieht er sofort die Fragen.")
+            }, "Angebot gesendet. Die Fragen werden mit der Annahme freigegeben.")
           }
         />
-      ) : state === "release" ? (
-        <Release c={c} endpoint={endpoint} busy={busy} act={act} reload={reload} status={status} />
+      ) : canRelease ? (
+        <Release
+          c={c}
+          endpoint={endpoint}
+          busy={busy}
+          act={act}
+          reload={reload}
+          status={status}
+        />
       ) : (
         <div className="columns">
           <Request c={c} />
           <aside className="card sheet side">
-            {state === "sent" ? (
+            {!senior ? (
+              <>
+                <h2>Zuständigkeit</h2>
+                <p>
+                  {c.process?.waiting_for ||
+                    "Der Senior entscheidet über Angebot und Freigabe."}
+                </p>
+                {result.viewer.case_role === "junior" && (
+                  <button
+                    className="btn p"
+                    onClick={() => selectTab("Bewertung")}
+                  >
+                    Zur Bewertung
+                  </button>
+                )}
+              </>
+            ) : state === "sent" ? (
               <>
                 <h2>Angebot gesendet</h2>
                 <p className="muted">
-                  Sobald der Kunde annimmt, sieht er die Fragen. Sie müssen
-                  nichts weiter tun.
+                  Sobald der Kunde annimmt, werden die Fragen freigegeben. Falls
+                  noch eine Ansprechperson fehlt, ergänzt der Kunde sie zuerst.
                 </p>
-                <button className="btn" disabled={busy} onClick={() => edit(true)}>
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => edit(true)}
+                >
                   Angebot ändern
                 </button>
               </>
@@ -196,8 +318,7 @@ export function AssessorCase({
               <>
                 <h2>Fragen beim Kunden</h2>
                 <p className="muted">
-                  {(c.tasks ?? []).filter((t) => t.status === "eingereicht").length} von{" "}
-                  {(c.tasks ?? []).length} Themen eingereicht.
+                  {submitted} von {published.length} Themen eingereicht.
                 </p>
               </>
             ) : state === "review" ? (
@@ -207,9 +328,41 @@ export function AssessorCase({
                   Bewertung und Berichtsentwurf im Prüfarbeitsplatz. Die
                   Freigabe mit Fingerprint machen Sie danach hier.
                 </p>
-                <button className="btn p big" disabled={busy} onClick={workspace}>
-                  Antworten bewerten <ArrowRight />
-                </button>
+                {canStart ? (
+                  <button
+                    className="btn p big"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        setResult(
+                          await post(
+                            "/cases/" + c.id + "/process/start-assessment",
+                            { expected_revision: c.revision },
+                          ),
+                        );
+                        selectTab("Bewertung");
+                      }, "Bewertung begonnen.")
+                    }
+                  >
+                    Bewertung beginnen <ArrowRight />
+                  </button>
+                ) : (
+                  <button
+                    className="btn p big"
+                    disabled={busy}
+                    onClick={() => selectTab("Bewertung")}
+                  >
+                    Zur Bewertung <ArrowRight />
+                  </button>
+                )}
+              </>
+            ) : state === "facts" ? (
+              <>
+                <h2>Faktenprüfung beim Kunden</h2>
+                <p>
+                  Die nächste Aufgabe erscheint, sobald der Kunde Rückmeldung
+                  gegeben hat.
+                </p>
               </>
             ) : (
               <p className="muted">{c.process?.waiting_for}</p>
@@ -218,12 +371,22 @@ export function AssessorCase({
           </aside>
         </div>
       )}
+      {tab === "Übersicht" && (
+        <AssessorTeam
+          result={result}
+          endpoint={endpoint}
+          setResult={setResult}
+        />
+      )}
     </>
   );
 }
 
 function Request({ c }: { c: Staff }) {
   const i = c.intake_input;
+  const goals = Array.isArray(i?.requested_goals)
+    ? i.requested_goals.join(", ")
+    : i?.requested_goals;
   const open = (c.scope_feedback ?? []).filter((f) => f.status === "offen");
   return (
     <section className="card sheet stage">
@@ -235,13 +398,15 @@ function Request({ c }: { c: Staff }) {
         <div className="block" key={n}>
           <span className="lbl">Rückfrage des Kunden</span>
           <p className="prose">{f.message}</p>
-          {f.proposed_scope && <p className="prose muted">{f.proposed_scope}</p>}
+          {f.proposed_scope && (
+            <p className="prose muted">{f.proposed_scope}</p>
+          )}
         </div>
       ))}
-      {!!i?.requested_goals?.length && (
+      {goals && (
         <div className="block">
           <span className="lbl">Gewünschte Prüfleistung</span>
-          <p className="prose">{i.requested_goals.join(", ")}</p>
+          <p className="prose">{goals}</p>
         </div>
       )}
       {(i?.customer_objective || c.order_message) && (
@@ -283,24 +448,35 @@ function OfferForm({
   busy: boolean;
   status: React.ReactNode;
   cancel?: () => void;
-  submit: (f: { scope: string; exclusions: string; deadline: string; message: string }) => void;
+  submit: (f: {
+    scope: string;
+    exclusions: string;
+    deadline: string;
+    message: string;
+  }) => void;
 }) {
   const [scope, setScope] = useState(
     c.scope || c.intake_input?.customer_scope || "",
   );
   const [exclusions, setExclusions] = useState(c.exclusions || "");
-  const [deadline, setDeadline] = useState(inDays(30));
+  const [deadline, setDeadline] = useState(
+    c.order_deadline?.slice(0, 10) || inDays(30),
+  );
   const [note, setNote] = useState("");
   return (
     <div className="columns">
-      <Request c={c} />
-      <aside className="card sheet side">
-        <h2>Prüfumfang festlegen</h2>
+      <section className="card sheet stage">
+        <h2>Prüfumfang und Angebot</h2>
         <form
           className="form"
           onSubmit={(e) => {
             e.preventDefault();
-            submit({ scope: scope.trim(), exclusions: exclusions.trim(), deadline, message: note.trim() });
+            submit({
+              scope: scope.trim(),
+              exclusions: exclusions.trim(),
+              deadline,
+              message: note.trim(),
+            });
           }}
         >
           <label>
@@ -345,11 +521,19 @@ function OfferForm({
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
-          <button className="btn p big" disabled={busy || scope.trim().length < 10}>
+          <button
+            className="btn p big"
+            disabled={busy || scope.trim().length < 10}
+          >
             <Send /> Angebot senden
           </button>
           {cancel && (
-            <button type="button" className="btn" disabled={busy} onClick={cancel}>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={cancel}
+            >
               Abbrechen
             </button>
           )}
@@ -358,7 +542,8 @@ function OfferForm({
           </p>
         </form>
         {status}
-      </aside>
+      </section>
+      <Request c={c} />
     </div>
   );
 }
@@ -396,19 +581,27 @@ function Release({
   const delivered = step === "bericht_uebermittelt" || step === "abgeschlossen";
   const release = () =>
     act(async () => {
-      const prepared = await api<Anchor>(endpoint("/release/" + c.id), "POST", {});
+      const prepared = await api<Anchor>(
+        endpoint("/release/" + c.id),
+        "POST",
+        {},
+      );
       setAnchor(prepared.report);
       if (prepared.report?.state === "open")
         await signAndSend(
           wallet,
-          (address) => api(endpoint("/release/" + c.id + "/plan"), "POST", { address }),
+          (address) =>
+            api(endpoint("/release/" + c.id + "/plan"), "POST", { address }),
           (hash, witness) =>
-            api(endpoint("/release/" + c.id + "/witness"), "POST", { hash, witness }),
+            api(endpoint("/release/" + c.id + "/witness"), "POST", {
+              hash,
+              witness,
+            }),
         );
       await api(endpoint("/release/" + c.id + "/deliver"), "POST", {});
       await read();
       await reload();
-    }, "Bericht freigegeben. Der Kunde kann ihn jetzt herunterladen.");
+    }, "Bericht übermittelt. Der Kunde kann ihn ansehen und nach Zahlung als PDF herunterladen.");
   return (
     <div className="columns">
       <section className="card sheet stage">
@@ -424,7 +617,10 @@ function Release({
                   <span className="lbl mono">{id}</span>
                   <span className="chip mute">{f.fulfillment}</span>
                 </div>
-                <h3>{report.criteria_snapshot?.find((q) => q.id === id)?.title || id}</h3>
+                <h3>
+                  {report.criteria_snapshot?.find((q) => q.id === id)?.title ||
+                    id}
+                </h3>
                 {f.finding && <p className="prose">{f.finding}</p>}
               </div>
             ))}
@@ -444,9 +640,16 @@ function Release({
             </span>
             <p className="mono">{short(anchor.fingerprint)}</p>
             {anchor.hash && (
-              <a className="lbl mono" href={explorer(anchor.hash)} target="_blank" rel="noreferrer">
-                {anchor.state === "anchored" ? "Auf Cardano verankert" : "Verankerung läuft"} ·{" "}
-                {short(anchor.hash)}
+              <a
+                className="lbl mono"
+                href={explorer(anchor.hash)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {anchor.state === "anchored"
+                  ? "Auf Cardano verankert"
+                  : "Verankerung läuft"}{" "}
+                · {short(anchor.hash)}
               </a>
             )}
           </div>
@@ -462,7 +665,12 @@ function Release({
             )}
             <button
               className="btn p big"
-              disabled={busy || (anchor?.state !== "pending" && anchor?.state !== "anchored" && !wallets().length)}
+              disabled={
+                busy ||
+                (anchor?.state !== "pending" &&
+                  anchor?.state !== "anchored" &&
+                  !wallets().length)
+              }
               onClick={() => void release()}
             >
               <Check /> Bericht freigeben

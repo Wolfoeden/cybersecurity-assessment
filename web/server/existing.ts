@@ -43,11 +43,13 @@ export function protectCaseSession(session: Session, tokenHash: string) {
 }
 
 const caseId = "3PA-\\d{4}-\\d{3,6}";
-const casePath = new RegExp("^/cases/" + caseId + "(?:/audit)?$");
+const casePath = new RegExp(
+  "^/cases/" + caseId + "(?:/audit|/junior-directory)?$",
+);
 const writePath = new RegExp(
   "^/cases/" +
     caseId +
-    "/(?:claim|pilot/ack|evidence|scope/(?:confirm-customer|customer-input|request-change)|process/(?:name-participants|fact-feedback|customer-decision)|work-items/[A-Za-z0-9-]+/submit|tasks/[A-Za-z0-9-]+/(?:draft|submit))$",
+    "/(?:claim|process/(?:add-junior|assign-team|reassign-team|start-assessment)|pilot/ack|evidence|scope/(?:confirm-customer|customer-input|request-change)|process/(?:name-participants|fact-feedback|customer-decision)|work-items/[A-Za-z0-9-]+/submit|tasks/[A-Za-z0-9-]+/(?:draft|submit))$",
 );
 const fallbackPath = "/nis2/?arbeitsplatz=1";
 
@@ -130,8 +132,8 @@ export function existingCaseRoutes(
           : payload
             ? JSON.stringify(payload)
             : Buffer.isBuffer(req.body)
-            ? new Uint8Array(req.body)
-            : JSON.stringify(req.body ?? {}),
+              ? new Uint8Array(req.body)
+              : JSON.stringify(req.body ?? {}),
       redirect: "error",
       signal: AbortSignal.timeout(route.endsWith("/evidence") ? 65000 : 15000),
     }).catch(() => null);
@@ -207,9 +209,17 @@ export function existingCaseRoutes(
   // Assessor steps and the customer's fee call the case API with the user's own session.
   const cases: CaseApi = async (req, route, body) => {
     const cookies = await sessionCookies(req);
-    if (!cookies) throw problem("Bitte erneut mit Ihrem XPORTAL-Konto anmelden.", 401);
-    const response = await send(route, req, cookies, body ? "POST" : "GET", body);
-    if (!response) throw problem("Die Fallbearbeitung ist gerade nicht erreichbar.", 503);
+    if (!cookies)
+      throw problem("Bitte erneut mit Ihrem XPORTAL-Konto anmelden.", 401);
+    const response = await send(
+      route,
+      req,
+      cookies,
+      body ? "POST" : "GET",
+      body,
+    );
+    if (!response)
+      throw problem("Die Fallbearbeitung ist gerade nicht erreichbar.", 503);
     const data = await response.json().catch(() => null);
     if (!response.ok || !data)
       throw problem(
@@ -228,7 +238,12 @@ export function existingCaseRoutes(
     async handler(req, reply) {
       const params = req.params as { "*": string };
       const route = "/" + params["*"];
-      const list = ["/memberships", "/cases", "/intake-queue"];
+      const list = [
+        "/memberships",
+        "/cases",
+        "/intake-queue",
+        "/tenant/team-options",
+      ];
       const accepted =
         req.method === "GET"
           ? list.includes(route) || casePath.test(route)

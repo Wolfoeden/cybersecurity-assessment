@@ -54,9 +54,12 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
   }
   async function senior(req: FastifyRequest) {
     const id = caseIdSchema.parse((req.params as { id: string }).id);
-    let r = await read(req, id).catch(() => null);
+    let r = await read(req, id).catch((error: unknown) => {
+      if ((error as { statusCode?: number }).statusCode === 404) return null;
+      throw error;
+    });
     // New requests sit in the intake queue until a senior takes them.
-    if (!r || r.viewer.case_role !== "senior")
+    if (!r)
       r = await cases<Result>(req, "/cases/" + id + "/claim", {});
     if (r.viewer.case_role !== "senior")
       throw problem("Diesen Auftrag bearbeitet der zuständige Senior Assessor.", 403);
