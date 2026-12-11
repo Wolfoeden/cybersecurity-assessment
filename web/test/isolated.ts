@@ -20,6 +20,7 @@ try {
   await import("./browser.ts");
   await import("./customer-browser.ts");
   await import("./assessor-browser.ts");
+  await import("./question-review-browser.ts");
 } finally {
   await app.close();
   await db.close();

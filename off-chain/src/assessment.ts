@@ -2,7 +2,7 @@ import {
   TxBuilder, deserializeAddress, guard, mConStr, mConStr0, mPubKeyAddress,
   output, spend, validity, type NetworkInput, type TxWallet, type UTxO,
 } from "@meshsdk/core";
-import { bundledBlueprint, findValidator, type GiftCardProvider } from "./contract.js";
+import { bundledBlueprint, findValidator, type ContractProvider } from "./contract.js";
 
 export interface AssessmentOrder {
   reference: string;
@@ -30,7 +30,7 @@ export class AssessmentEscrow {
   readonly script;
   readonly address: string;
 
-  constructor(network: NetworkInput, provider: GiftCardProvider) {
+  constructor(network: NetworkInput, provider: ContractProvider) {
     if (!bundledBlueprint) throw new Error("Build the on-chain component first");
     this.builder = new TxBuilder({ network, provider });
     this.script = { code: findValidator(bundledBlueprint, "assessment.spend"), version: "V3" as const };

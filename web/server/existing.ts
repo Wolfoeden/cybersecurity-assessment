@@ -44,12 +44,12 @@ export function protectCaseSession(session: Session, tokenHash: string) {
 
 const caseId = "3PA-\\d{4}-\\d{3,6}";
 const casePath = new RegExp(
-  "^/cases/" + caseId + "(?:/audit|/junior-directory)?$",
+  "^/cases/" + caseId + "(?:/audit|/junior-directory|/evidence/E-[0-9A-F]{7}/download)?$",
 );
 const writePath = new RegExp(
   "^/cases/" +
     caseId +
-    "/(?:claim|process/(?:add-junior|assign-team|reassign-team|start-assessment)|pilot/ack|evidence|scope/(?:confirm-customer|customer-input|request-change)|process/(?:name-participants|fact-feedback|customer-decision)|work-items/[A-Za-z0-9-]+/submit|tasks/[A-Za-z0-9-]+/(?:draft|submit))$",
+    "/(?:questionnaire/(?:options|prepare)|question-requests|question-approval/K-\\d{2}-Q\\d{1,2}/(?:approve|revoke)|ai-sources/K-\\d{2}/(?:release|preview|generate)|reviews|assistant/K-\\d{2}|gate-preview|claim|process/(?:add-junior|assign-team|reassign-team|start-assessment|send-draft|submit-senior)|pilot/ack|evidence|scope/(?:confirm-customer|customer-input|request-change)|process/(?:name-participants|fact-feedback|customer-decision)|work-items/[A-Za-z0-9-]+/(?:submit|acknowledge|verify)|tasks/[A-Za-z0-9-]+/(?:draft|submit))$",
 );
 const fallbackPath = "/nis2/?arbeitsplatz=1";
 
@@ -264,6 +264,11 @@ export function existingCaseRoutes(
         return reply
           .code(503)
           .send({ error: "Die Fallbearbeitung ist gerade nicht erreichbar." });
+      if (response.ok && route.endsWith("/download")) {
+        return reply.type("application/octet-stream").header("Cache-Control", "no-store")
+          .header("Content-Disposition", response.headers.get("content-disposition") || "attachment")
+          .send(Buffer.from(await response.arrayBuffer()));
+      }
       const body = await response.json().catch(() => null);
       if (!response.ok || !body)
         return reply.code(response.ok ? 502 : response.status).send({

@@ -13,6 +13,11 @@ import {
   assessorTabs,
   type AssessorTab,
 } from "./AssessorDetails";
+import { QuestionReviews } from "./QuestionReviews";
+import { CaseOverview } from "./CaseOverview";
+import { waiting } from "./QuestionRequests";
+import { AssessorReport } from "./AssessorReport";
+import { useFee } from "./CustomerCase";
 import { api, message } from "./api";
 import type { Anchor, CaseResult } from "./caseTypes";
 import { explorer, short, signAndSend, wallets, WalletPick } from "./Wallet";
@@ -34,7 +39,7 @@ type Staff = CaseResult["case"] & {
     proposed_scope?: string;
   }[];
 };
-const PHASES = ["Anfrage", "Angebot", "Fragen", "Bewertung", "Bericht"];
+const PHASES = ["Anfrage", "Prüfumfang", "Fragen", "Bewertung", "Bericht"];
 const inDays = (n: number) =>
   new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 
@@ -63,7 +68,7 @@ function stateOf(c: Staff) {
     if (scope === "kundenbestaetigt") return "accepted";
     if (
       step === "erhebung" &&
-      (c.tasks ?? []).some((t) => t.status === "eingereicht")
+      (c.tasks ?? []).some((t) => ["eingereicht", "geprüft"].includes(t.status))
     )
       return "review";
     return "questions";
@@ -95,6 +100,7 @@ export function AssessorCase({
   workspace: () => void;
 }) {
   const c = result.case as Staff;
+  const [focusQuestion, focus] = useState<{ id: string } | null>(null);
   const state = stateOf(c);
   const [busy, lock] = useState(false),
     [error, fail] = useState(""),
@@ -107,11 +113,6 @@ export function AssessorCase({
   const submitted = published.filter((t) =>
     ["eingereicht", "geprüft"].includes(t.status),
   ).length;
-  const canStart =
-    senior &&
-    c.process?.step === "erhebung" &&
-    !!published.length &&
-    submitted === published.length;
   async function act(work: () => Promise<void>, done: string) {
     lock(true);
     fail("");
@@ -131,10 +132,16 @@ export function AssessorCase({
     setResult(await api<CaseResult>(endpoint("/cases/" + c.id)));
   // While the customer is on the move, the page refreshes itself.
   useEffect(() => {
-    if (!["sent", "questions", "facts", "participants"].includes(state)) return;
-    const id = setInterval(() => void reload().catch(() => {}), 20000);
-    return () => clearInterval(id);
-  }, [state, c.id]);
+    if (!["sent", "questions", "facts", "participants"].includes(state) && !c.work_items?.some(waiting)) return;
+    let active = true;
+    const id = setInterval(async () => {
+      try {
+        const fresh = await api<CaseResult>(endpoint("/cases/" + c.id));
+        if (active && fresh.case.revision > c.revision) setResult(fresh);
+      } catch { /* Retry on the next interval. */ }
+    }, 20000);
+    return () => { active = false; clearInterval(id); };
+  }, [state, c.id, c.revision]);
 
   const phase = phaseOf(state);
   const status = (
@@ -155,9 +162,9 @@ export function AssessorCase({
           "Der zugeordnete Senior verantwortet die Freigabe.",
       }
     : state === "offer"
-      ? { mine: true, text: "Prüfumfang festlegen und Angebot senden" }
+      ? { mine: true, text: "Prüfumfang und Fragen prüfen" }
       : state === "sent"
-        ? { mine: false, text: "Angebot liegt beim Kunden" }
+        ? { mine: false, text: "Der Kunde prüft seine Angaben" }
         : state === "accepted"
           ? { mine: true, text: "Kunde hat angenommen. Fragen freigeben" }
           : state === "questions"
@@ -224,7 +231,12 @@ export function AssessorCase({
           <strong>{next.text}</strong>
         </div>
       </div>
-      {tab !== "Übersicht" ? (
+      {tab === "Übersicht" && <CaseOverview c={c} open={id => { focus({ id }); selectTab("Bewertung"); }} />}
+      {tab === "Bewertung" || tab === "Übersicht" && state === "review" && c.process?.step !== "ueberarbeitung" ? (
+        <QuestionReviews result={result} endpoint={endpoint} update={setResult} focus={focusQuestion} report={() => selectTab("Bericht")} />
+      ) : (tab === "Bericht" && !canRelease || tab === "Übersicht" && c.process?.step === "ueberarbeitung") ? (
+        <AssessorReport result={result} endpoint={endpoint} update={setResult} review={() => selectTab("Bewertung")} />
+      ) : tab !== "Übersicht" ? (
         tab === "Bericht" && canRelease ? (
           <Release
             c={c}
@@ -245,14 +257,15 @@ export function AssessorCase({
       ) : senior && (state === "offer" || editing) ? (
         <OfferForm
           c={c}
+          endpoint={endpoint}
           busy={busy}
           status={status}
           cancel={editing ? () => edit(false) : undefined}
           submit={(f) =>
             void act(async () => {
-              setResult(await post("/offer/" + c.id, f));
+              setResult(await post("/cases/" + c.id + "/questionnaire/prepare", { ...f, expected_revision: c.revision }));
               edit(false);
-            }, "Angebot gesendet. Die Fragen werden mit der Annahme freigegeben.")
+            }, "Fragebogen bereitgestellt.")
           }
         />
       ) : canRelease ? (
@@ -286,17 +299,16 @@ export function AssessorCase({
               </>
             ) : state === "sent" ? (
               <>
-                <h2>Angebot gesendet</h2>
+                <h2>Beim Kunden</h2>
                 <p className="muted">
-                  Sobald der Kunde annimmt, werden die Fragen freigegeben. Falls
-                  noch eine Ansprechperson fehlt, ergänzt der Kunde sie zuerst.
+                  Der Kunde bestätigt die Angaben und kann direkt mit den Fragen beginnen.
                 </p>
                 <button
                   className="btn"
                   disabled={busy}
                   onClick={() => edit(true)}
                 >
-                  Angebot ändern
+                  Prüfumfang ändern
                 </button>
               </>
             ) : state === "accepted" ? (
@@ -320,41 +332,6 @@ export function AssessorCase({
                 <p className="muted">
                   {submitted} von {published.length} Themen eingereicht.
                 </p>
-              </>
-            ) : state === "review" ? (
-              <>
-                <h2>Antworten liegen vor</h2>
-                <p className="muted">
-                  Bewertung und Berichtsentwurf im Prüfarbeitsplatz. Die
-                  Freigabe mit Fingerprint machen Sie danach hier.
-                </p>
-                {canStart ? (
-                  <button
-                    className="btn p big"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        setResult(
-                          await post(
-                            "/cases/" + c.id + "/process/start-assessment",
-                            { expected_revision: c.revision },
-                          ),
-                        );
-                        selectTab("Bewertung");
-                      }, "Bewertung begonnen.")
-                    }
-                  >
-                    Bewertung beginnen <ArrowRight />
-                  </button>
-                ) : (
-                  <button
-                    className="btn p big"
-                    disabled={busy}
-                    onClick={() => selectTab("Bewertung")}
-                  >
-                    Zur Bewertung <ArrowRight />
-                  </button>
-                )}
               </>
             ) : state === "facts" ? (
               <>
@@ -415,6 +392,10 @@ function Request({ c }: { c: Staff }) {
           <p className="prose">{i?.customer_objective || c.order_message}</p>
         </div>
       )}
+      {c.customer_scope_input?.fields && <details><summary>Angaben des Kunden ansehen</summary>
+        {Object.entries({client:"Unternehmen", objective:"Prüfziel", scope:"Gewünschter Umfang", company_description:"Unternehmensbeschreibung", exclusions:"Ausschlüsse", operation_context:"Betriebskontext", product:"Produkt"}).map(([field,label]) =>
+          c.customer_scope_input?.fields[field] ? <p key={field}><strong>{label}</strong><br />{c.customer_scope_input.fields[field]}</p> : null)}
+      </details>}
       {i?.customer_scope && (
         <div className="block">
           <span className="lbl">Gewünschter Umfang</span>
@@ -438,35 +419,66 @@ function Request({ c }: { c: Staff }) {
 }
 
 function OfferForm({
-  c,
+  c, endpoint,
   busy,
   status,
   cancel,
   submit,
 }: {
   c: Staff;
+  endpoint: (path: string) => string;
   busy: boolean;
   status: React.ReactNode;
   cancel?: () => void;
   submit: (f: {
     scope: string;
     exclusions: string;
+    question_ids: string[];
     deadline: string;
     message: string;
   }) => void;
 }) {
+  type Option = { id: string; required: boolean; reason: string | null };
+  const [options, setOptions] = useState<Option[]>([]);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  const [lookupError, setLookupError] = useState("");
+  const [attempt, retry] = useState(0);
   const [scope, setScope] = useState(
-    c.scope || c.intake_input?.customer_scope || "",
+    c.scope || c.customer_scope_input?.fields?.scope || c.intake_input?.customer_scope || c.intake_input?.customer_objective || c.objective || "",
   );
   const [exclusions, setExclusions] = useState(c.exclusions || "");
   const [deadline, setDeadline] = useState(
     c.order_deadline?.slice(0, 10) || inDays(30),
   );
   const [note, setNote] = useState("");
+  const hasFeedback = c.scope_feedback?.some(item => item.status === "offen");
+  const [fee] = useFee(endpoint, c.id);
+  const optionsUrl = endpoint("/cases/" + c.id + "/questionnaire/options");
+  useEffect(() => {
+    let current = true;
+    setReadyFor(null);
+    setLookupError("");
+    const timeout = setTimeout(async () => {
+      try {
+        const items = await api<Option[]>(optionsUrl, "POST", { scope });
+        if (!current) return;
+        setOptions(items);
+        const previous = c.scope_publish_on_confirm?.question_ids;
+        setSelection(previous && c.scope === scope ? previous : items.filter(q => q.required || q.reason).map(q => q.id));
+        setReadyFor(scope);
+      } catch (e) {
+        if (current) setLookupError(message(e));
+      }
+    }, 250);
+    return () => { current = false; clearTimeout(timeout); };
+  }, [scope, optionsUrl, c.revision, attempt]);
+  const required = new Set(options.filter(q => q.required).map(q => q.id));
+
   return (
     <div className="columns">
       <section className="card sheet stage">
-        <h2>Prüfumfang und Angebot</h2>
+        <h2>Fragebogen bereitstellen</h2>
         <form
           className="form"
           onSubmit={(e) => {
@@ -475,13 +487,13 @@ function OfferForm({
               scope: scope.trim(),
               exclusions: exclusions.trim(),
               deadline,
+              question_ids: selection,
               message: note.trim(),
             });
           }}
         >
-          <label>
-            Prüfumfang
-            <textarea
+          <label htmlFor="assessor-scope">Prüfumfang</label>
+            <textarea id="assessor-scope"
               rows={7}
               required
               minLength={10}
@@ -490,7 +502,6 @@ function OfferForm({
               onChange={(e) => setScope(e.target.value)}
               placeholder="Was genau wird geprüft? Standorte, Systeme, Prozesse."
             />
-          </label>
           <label>
             Nicht im Umfang
             <textarea
@@ -512,20 +523,34 @@ function OfferForm({
               />
             </label>
           )}
-          <label>
-            Nachricht an den Kunden (optional)
+          <section aria-label="Fragenauswahl">
+            <h3>Fragen zum Prüfumfang</h3>
+            {lookupError ? <p role="alert">{lookupError} <button type="button" className="btn q" onClick={() => retry(n => n + 1)}>Erneut laden</button></p> :
+              readyFor !== scope ? <p role="status">Passende Fragen werden geladen …</p> : <>
+                <p className="lbl">{selection.length} Fragen ausgewählt</p>
+                {(c.criteria ?? []).filter(k => k.subquestions?.length).map(k => (
+                  <details key={k.id}><summary>{k.title} · {k.subquestions!.filter(q => selection.includes(q.id)).length} ausgewählt</summary>
+                    {k.subquestions!.map(q => <label key={q.id} className="check"><input type="checkbox" checked={selection.includes(q.id)} disabled={required.has(q.id)}
+                      onChange={e => setSelection(ids => e.target.checked ? [...ids, q.id] : ids.filter(id => id !== q.id))} />
+                      <span>{q.question}{required.has(q.id) && <small>Für diesen Prüfumfang erforderlich</small>}</span></label>)}
+                  </details>))}
+              </>}
+          </section>
+          {fee?.enabled && <p>Honorar · {fee.ada.toLocaleString("de-DE")} tADA beim PDF-Download</p>}
+          <details open={hasFeedback || undefined}><summary>{hasFeedback ? "Offene Rückfrage beantworten" : "Nachricht an den Kunden ergänzen"}</summary><label>
+            Nachricht an den Kunden
             <textarea
               rows={3}
               maxLength={1500}
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
-          </label>
+          </label></details>
           <button
             className="btn p big"
-            disabled={busy || scope.trim().length < 10}
+            disabled={busy || !fee || scope.trim().length < 10 || readyFor !== scope || !selection.length || (hasFeedback && note.trim().length < 8)}
           >
-            <Send /> Angebot senden
+            <Send /> Fragebogen bereitstellen
           </button>
           {cancel && (
             <button
@@ -538,7 +563,7 @@ function OfferForm({
             </button>
           )}
           <p className="lbl note">
-            Nimmt der Kunde an, sieht er sofort die Fragen zu diesem Umfang.
+            {fee ? "Der Kunde bestätigt seine Angaben und beginnt direkt mit dem Fragebogen." : "Honorar wird geladen …"}
           </p>
         </form>
         {status}
@@ -609,19 +634,21 @@ function Release({
           <h2>Prüfbericht</h2>
           {report && <span className="lbl mono">{report.id}</span>}
         </div>
-        {report ? (
+        {report || step === "senior_pruefung" ? (
           <div className="findings">
-            {Object.entries(report.reviews ?? {}).map(([id, f]) => (
+            {Object.entries(report?.reviews ?? Object.fromEntries(Object.entries(c.reviews ?? {}).filter(([, r]) =>
+              r.state === "freigegeben" && !r.needs_review && r.scope_version === c.scope_version))).map(([id, f]) => (
               <div className="finding" key={id}>
                 <div className="split">
                   <span className="lbl mono">{id}</span>
                   <span className="chip mute">{f.fulfillment}</span>
                 </div>
                 <h3>
-                  {report.criteria_snapshot?.find((q) => q.id === id)?.title ||
+                  {(report?.criteria_snapshot ?? c.criteria)?.find((q) => q.id === id)?.title ||
                     id}
                 </h3>
                 {f.finding && <p className="prose">{f.finding}</p>}
+                {f.rationale && <p className="prose">{f.rationale}</p>}
               </div>
             ))}
           </div>

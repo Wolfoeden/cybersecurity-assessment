@@ -313,7 +313,7 @@ export function ExistingCases() {
                   })
                 }
               >
-                Übernehmen und Angebot erstellen <ArrowRight size={16} />
+                Anfrage übernehmen <ArrowRight size={16} />
               </button>
             </div>
           ))}

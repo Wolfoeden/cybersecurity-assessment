@@ -1,0 +1,191 @@
+import React, { useEffect, useRef, useState } from "react";
+import { api, message, portalHeaders } from "./api";
+import { QuestionRequests, requestsFor, waiting } from "./QuestionRequests";
+import { QuestionSerafin, sourceLabel } from "./QuestionSerafin";
+import type { CaseRecord, CaseResult, Criterion, Question, QuestionReview, QuestionRun, Task } from "./caseTypes";
+
+type Props = { result: CaseResult; endpoint: (path: string) => string; update: (r: CaseResult) => void };
+type Source = { id: number; source_title: string; ref: string; page: number | null; body: string };
+const outcomes = ["erfüllt", "teilweise erfüllt", "nicht erfüllt", "nicht ausreichend beurteilbar"];
+const checks = [
+  ["check_object", "Was haben Sie geprüft?"], ["sample", "Stichprobe"],
+  ["check_reference", "Fundort im Nachweis"], ["check_result", "Prüfergebnis"], ["check_limits", "Grenzen der Prüfung"],
+] as const;
+const submitted = (task?: Task) => ["eingereicht", "geprüft"].includes(task?.status || "");
+const current = (r: QuestionReview | undefined, c: CaseRecord) => !!r && !r.needs_review && r.scope_version === c.scope_version;
+const editable = (c: CaseRecord) => ["erhebung", "bewertung", "ueberarbeitung"].includes(c.process?.step || "");
+
+function Evidence({ file, url }: { file: NonNullable<CaseRecord["evidence"]>[number]; url: string }) {
+  const [error, fail] = useState("");
+  async function original() {
+    try {
+      fail("");
+      const res = await fetch(url, { headers: portalHeaders() });
+      if (!res.ok) throw new Error("Das Original konnte nicht geladen werden.");
+      const link = document.createElement("a");
+      const blob = URL.createObjectURL(await res.blob());
+      link.href = blob;
+      link.download = file.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(blob), 30000);
+    } catch (e) { fail(message(e)); }
+  }
+  return <div className="block">
+    <strong>{file.name}</strong>{!file.question_ids?.length && <small> · Dem gesamten Thema zugeordnet</small>}
+    {file.extracted_text && <details><summary>Ausgelesenen Text ansehen</summary><p className="prose">{file.extracted_text}</p></details>}
+    {file.extraction_limits && <p>{file.extraction_limits}</p>}
+    {file.has_original !== false && <button className="btn q" onClick={original}>Original herunterladen</button>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+function QuestionSheet({ result, endpoint, update, criterion, task, q, visible }: Props & { criterion: Criterion; task: Task; q: Question; visible: boolean }) {
+  const c = result.case;
+  const saved = c.question_reviews?.[q.id];
+  const draft = c.question_review_drafts?.[q.id];
+  const previous = draft || saved;
+  const [origin, link] = useState<{ run_id: string; indices: number[] } | null>(() => previous?.question_source ?? null);
+  const linkedRun = c.agent_runs?.find(r => r.question_review && r.question_id === q.id && r.run_id === origin?.run_id);
+  const editor = useRef<HTMLSelectElement>(null);
+  const storedCitations = current(previous, c) ? previous?.confirmed_citations : null;
+  const [picked, pick] = useState(() => ({ run: storedCitations?.run_id, keys: storedCitations?.items.map(s => s.key) || [] as string[] }));
+  const [form, set] = useState<QuestionReview>(() => ({
+    fulfillment: "", finding: "", rationale: "", scope_version: c.scope_version || 0, ...previous,
+  }));
+  const [sourceId, choose] = useState<number | null>(previous?.source?.id ?? null);
+  const [sources, found] = useState<Source[] | null>(null), [sourceError, sourceFail] = useState(""), [attempt, retry] = useState(0);
+  const [error, fail] = useState(""), [busy, lock] = useState(false), [notice, notify] = useState("");
+  const base = "/cases/" + c.id;
+  const lookup = endpoint(base + "/assistant/" + criterion.id);
+  const canEdit = editable(c) && ["senior", "junior"].includes(result.viewer.case_role);
+  const answer = task.sub_answers?.[q.id];
+  const analysis = c.ai_evaluations?.[criterion.id];
+  const modelFinding = analysis?.stale === false && analysis.scope_version === c.scope_version
+    ? analysis.questions.find(item => item.id === q.id) : undefined;
+  const missingTraining = analysis?.stale === false && analysis.missing_training_refs?.includes(q.id);
+  const selected = picked.run === analysis?.run_id ? picked.keys : [];
+  const files = (c.evidence ?? []).filter(e => {
+    if (e.question_ids?.length) return e.question_ids.includes(q.id);
+    const linked = c.work_items?.filter(w => w.question_id && w.evidence_ids?.includes(e.id));
+    if (linked?.length) return linked.some(w => w.question_id === q.id);
+    return e.criterion_ids?.includes(criterion.id);
+  });
+  const evidenceRequired = form.fulfillment === "erfüllt";
+  const deviation = ["teilweise erfüllt", "nicht erfüllt"].includes(form.fulfillment);
+  useEffect(() => {
+    if (!visible || !editable(c) || !["junior", "senior"].includes(result.viewer.case_role)) return;
+    let active = true;
+    sourceFail("");
+    api<{ sources: Source[] }>(lookup, "POST", { question_id: q.id, purpose: "review", mode: "context" })
+      .then(data => { if (active) found(data.sources); })
+      .catch(e => { if (active) sourceFail(message(e)); });
+    return () => { active = false; };
+  }, [lookup, q.id, c.revision, attempt, result.viewer.case_role, visible]);
+  function field(key: keyof QuestionReview, value: string) {
+    set(f => ({ ...f, [key]: value })); notify("");
+  }
+  function editRun(run: QuestionRun) {
+    const claims = run.claims ?? [];
+    set(f => ({ ...f, fulfillment: run.recommendation ?? "", finding: claims.map(claim => claim.statement).join("\n").slice(0, 4000),
+      rationale: run.missing_information ?? "" }));
+    link({ run_id: run.run_id, indices: claims.map((_, i) => i) });
+    fail(""); notify(""); editor.current?.focus();
+  }
+  async function save(asDraft = false) {
+    lock(true); fail(""); notify("");
+    try {
+      const senior = result.viewer.case_role === "senior" && !asDraft;
+      const r = await api<CaseResult>(endpoint(base + "/reviews"), "POST", {
+        expected_revision: c.revision, criterion_id: criterion.id, question_id: q.id, source_id: sourceId,
+        source_confirmation: origin && { run_id: origin.run_id, indices: origin.indices },
+        citation_confirmation: modelFinding ? (selected.length ? { run_id: analysis!.run_id, keys: selected } : null)
+          : picked.keys.length && storedCitations ? undefined : null,
+        data: { ...form, scope_relation: "im Auftrag", applicability: "anwendbar", decision: senior ? "freigeben" : "zurückstellen",
+          implementation: evidenceRequired ? "umgesetzt" : form.fulfillment === "nicht erfüllt" ? "nicht umgesetzt" : form.fulfillment === "teilweise erfüllt" ? "teilweise" : "unbekannt",
+          strength: evidenceRequired ? "ausreichend" : "ungeklärt",
+          effectiveness: form.effectiveness || "nicht untersucht", method: form.method || "keine",
+          recommendation: deviation ? form.recommendation : "", measure_minimum: deviation ? form.recommendation : "",
+        },
+      });
+      update(r); notify(senior ? origin ? "Bewertung für den Prüfbericht bestätigt." : "Bewertung gespeichert." : "Entwurf zur Prüfung gespeichert.");
+    } catch (e) { fail(message(e)); } finally { lock(false); }
+  }
+  return <div className="form assessment-question">
+    <section><h3>Kundenantwort</h3><strong>{answer?.answer || task.answer || "Keine Einzelantwort hinterlegt"}</strong>
+      {(answer?.note || task.note) && <p className="prose">{answer?.note || task.note}</p>}</section>
+    <section><h3>Nachweise</h3>{files.length ? files.map(e => <Evidence key={e.id} file={e} url={endpoint(base + "/evidence/" + e.id + "/download")} />) : <p>Zu dieser Frage liegt kein Nachweis vor.</p>}</section>
+    <QuestionRequests c={c} criterion={criterion.id} question={q.id} canSend={canEdit && result.viewer.case_role === "senior"} endpoint={endpoint} update={update} />
+    {canEdit && <QuestionSerafin result={result} criterion={criterion.id} question={q} note={answer?.note || ""} endpoint={endpoint} update={update}
+      editRun={editRun} hasReview={!!(form.finding || form.rationale || form.fulfillment)} />}
+    <section><h3>Serafins Fundstellen</h3>
+      {modelFinding && <div className="block"><strong>Serafins Auswertung dieser Antwort</strong>
+        <p>{modelFinding.observation}</p>{modelFinding.gap && <p>Offener Punkt · {modelFinding.gap}</p>}
+        {modelFinding.citations.map(ref => <label key={ref.key} className="check"><input type="checkbox"
+          disabled={!canEdit} checked={selected.includes(ref.key)}
+          onChange={e => pick({ run: analysis!.run_id, keys: e.target.checked ? [...selected, ref.key] : selected.filter(k => k !== ref.key) })} />
+          <span><span>{ref.ref}</span><small>Für den Prüfbericht bestätigen</small></span></label>)}</div>}
+      {missingTraining && <p role="status">Für diese Frage fehlt ein TÜV-Zitat in Serafins Auswertung. Prüfen Sie die Fundstellen der Wissensbasis und wählen Sie die passende Seite für den Bericht.</p>}
+      {!modelFinding && storedCitations && <div><strong>Für den Prüfbericht bestätigte Zitate</strong>
+        {picked.keys.length ? <>{storedCitations.items.map(s => <p key={s.key}>{s.ref}</p>)}
+          {canEdit && <button className="btn q" onClick={() => pick({ run: undefined, keys: [] })}>Bestätigung zurücknehmen</button>}</>
+          : <p>Die Bestätigung wird beim Speichern zurückgenommen.</p>}</div>}
+      {previous?.source && <p>Gespeicherte Fundstelle · {previous.source.label}</p>}
+      {sourceError ? <p role="alert">{sourceError} <button className="btn q" onClick={() => retry(n => n + 1)}>Suche wiederholen</button></p> : sources === null ? canEdit && <p>Wissensbasis wird durchsucht …</p> :
+      sources.length === 0 ? <p>Die Wissensbasis liefert zu dieser Frage keine Fundstelle.</p> :
+      sources.map((s, i) => <details key={s.id} open={i === 0 || undefined}><summary>{s.source_title} · {s.ref}{s.page ? " · S. " + s.page : ""}</summary><p className="prose">{s.body}</p>
+        {canEdit && <button className="btn q" aria-pressed={sourceId === s.id} onClick={() => choose(sourceId === s.id ? null : s.id)}>{sourceId === s.id ? "Fundstelle entfernen" : "Im Bericht zitieren"}</button>}</details>)}</section>
+    {canEdit ? <form className="form" onSubmit={e => {
+      e.preventDefault(); void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "draft");
+    }}>
+      <h3>Ihre Bewertung</h3>{draft && <p>Prüfentwurf vorhanden</p>}
+      {saved?.question_source && current(saved, c) && <p className="lbl">Für den Prüfbericht bestätigt{saved.assessor && " von " + saved.assessor}{saved.at && " am " + new Date(saved.at).toLocaleString("de-DE")}</p>}
+      <label>Ergebnis<select ref={editor} aria-label="Ergebnis" required value={form.fulfillment} onChange={e => field("fulfillment", e.target.value)}><option value="">Bitte wählen</option>{outcomes.map(o => <option key={o}>{o}</option>)}</select></label>
+      <label>Feststellung<textarea aria-label="Feststellung" required maxLength={4000} value={form.finding} onChange={e => field("finding", e.target.value)} /></label>
+      <label>Begründung<textarea aria-label="Begründung" required maxLength={4000} value={form.rationale} onChange={e => field("rationale", e.target.value)} /></label>
+      {origin && <fieldset><legend>Zitate für den Prüfbericht</legend>
+        {linkedRun?.claims?.map((claim, i) => <label key={i} className="check"><input type="checkbox" checked={origin.indices.includes(i)}
+          onChange={e => link({ ...origin, indices: e.target.checked ? [...origin.indices, i].sort((a,b) => a-b) : origin.indices.filter(n => n !== i) })} />
+          <span><strong>{sourceLabel(c, claim.source_id)}</strong><br />„{claim.quote}“</span></label>)}
+        <button type="button" className="btn q" onClick={() => link(null)}>Ohne Serafin-Zitate weiterbearbeiten</button>
+      </fieldset>}
+      {deviation && <label>Empfohlene Maßnahme<textarea maxLength={4000} value={form.recommendation ?? form.measure_minimum ?? ""} onChange={e => field("recommendation", e.target.value)} /></label>}
+      <details open={evidenceRequired || deviation || undefined}><summary>Prüfung am Nachweis dokumentieren</summary>
+        <label>Prüfmethode<select aria-label="Prüfmethode" value={form.method || "keine"} onChange={e => field("method", e.target.value)}><option value="keine">Keine dokumentierte Prüfung</option><option value="Examine">Dokumentenprüfung</option><option>Interview</option></select></label>
+        {checks.map(([key, title]) => <label key={key}>{title}<input aria-label={title} maxLength={key === "check_reference" || key === "check_limits" ? 600 : 4000} value={form[key] || ""} onChange={e => field(key, e.target.value)} /></label>)}
+        <label>Wirksamkeit<select aria-label="Wirksamkeit" value={form.effectiveness || "nicht untersucht"} onChange={e => field("effectiveness", e.target.value)}>{["nicht untersucht", "nachgewiesen", "nicht nachgewiesen", "ungeklärt"].map(o => <option key={o}>{o}</option>)}</select></label>
+      </details><div className="actions"><button type="submit" className="btn p" disabled={busy}>{result.viewer.case_role === "senior" ? origin ? "Bewertung für den Prüfbericht bestätigen" : "Bewertung speichern" : "Entwurf speichern"}</button>
+        {origin && result.viewer.case_role === "senior" && <button type="submit" value="draft" className="btn q" disabled={busy}>Als Entwurf speichern</button>}</div>
+    </form> : saved && <section><h3>{saved.fulfillment}</h3><p>{saved.finding}</p><p>{saved.rationale}</p></section>}
+    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+  </div>;
+}
+
+export function QuestionReviews(props: Props & { report: () => void; focus?: { id: string } | null }) {
+  const c = props.result.case;
+  const rows = (c.criteria || []).flatMap(criterion => {
+    const task = c.tasks?.find(t => t.criterion_id === criterion.id);
+    return submitted(task) ? (criterion.subquestions || []).map(q => ({ criterion, q, task: task! })) : [];
+  });
+  const [first] = useState(() => rows.find(r => !current(c.question_reviews?.[r.q.id], c))?.q.id || rows[0]?.q.id);
+  const [opened, open] = useState<string | undefined>(first);
+  const [visited, visit] = useState(new Set([first]));
+  useEffect(() => {
+    if (props.focus) {
+      const id = props.focus.id;
+      open(id); visit(v => new Set([...v, id]));
+      document.getElementById("review-" + id)?.scrollIntoView({ block: "start" });
+    }
+  }, [props.focus]);
+  return <section className="card sheet assessor-detail"><h2>Antworten bewerten</h2>
+    {!rows.length ? <p>Sobald der Kunde Antworten einreicht, erscheinen sie hier mit den zugehörigen Nachweisen.</p> : <>
+      <p>{rows.filter(r => current(c.question_reviews?.[r.q.id], c)).length} von {rows.length} eingereichten Fragen bewertet</p>
+      {rows.map(row => <div className="review-row" id={"review-" + row.q.id} key={row.q.id}><button className="review-toggle" aria-expanded={opened === row.q.id}
+        onClick={() => { open(opened === row.q.id ? undefined : row.q.id); visit(v => new Set([...v, row.q.id])); }}>
+        <span><small>{row.criterion.title}</small><strong>{row.q.question}</strong></span>
+        <span className="chip mute">{requestsFor(c, row.q.id).some(w => !w.needs_review && w.status === "Zur Pruefung") ? "Antwort eingegangen" :
+          requestsFor(c, row.q.id).some(waiting) ? "Beim Kunden" :
+          current(c.question_reviews?.[row.q.id], c) ? c.question_reviews![row.q.id].fulfillment : c.question_reviews?.[row.q.id] ? "Erneut prüfen" : "Offen"}</span></button>
+        {visited.has(row.q.id) && <div hidden={opened !== row.q.id}><QuestionSheet {...props} {...row} visible={opened === row.q.id} /></div>}</div>)}
+      <button className="btn p" onClick={props.report}>Zum Bericht</button></>}
+  </section>;
+}

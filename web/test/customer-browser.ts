@@ -12,6 +12,8 @@ const tenant = "tenant_test",
 let answers: Record<string, { answer: string; note: string }> = {};
 let revision = 3;
 let active = true;
+let prepared = true;
+let needsContact = true;
 function record() {
   return {
     viewer: { id: "customer", case_role: "customer" },
@@ -20,9 +22,12 @@ function record() {
       client: "Testunternehmen",
       revision,
       pilot_ack: { customer: { at: "2026-12-11" } },
-      process: { label: "Erhebung" },
+      process: { label: "Erhebung", step: needsContact ? "beteiligte" : "erhebung" },
+      questionnaire_prepared: prepared,
+      scope_review_status: prepared ? "zur_kundenpruefung" : "fachlich_freigegeben",
+      participant_suggestions: [{name:"Testkontakt", role:"Leitung", email:"test@example.org", phone:"01234567"}],
       scope: "Berechtigungen im vereinbarten System",
-      criteria: [
+      criteria: prepared ? [] : [
         {
           id: "K-01",
           title: "Authentisierung",
@@ -32,7 +37,7 @@ function record() {
           ],
         },
       ],
-      tasks: [
+      tasks: prepared ? [] : [
         {
           id: "T-K-01",
           criterion_id: "K-01",
@@ -47,6 +52,8 @@ try {
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
+    if (path === "/api/assessment/fee/" + id)
+      return route.fulfill({ json: { enabled: true, ada: 1000, state: "open" } });
     if (path === "/api/auth/methods")
       return route.fulfill({ json: { existingCases: true } });
     if (path === "/api/me")
@@ -60,6 +67,17 @@ try {
       });
     if (path === "/api/assessment/memberships")
       return route.fulfill({ json: [{ tenant_id: tenant, role: "customer" }] });
+    if (path.endsWith("/name-participants") || path.endsWith("/confirm-customer")) {
+      const data = route.request().postDataJSON();
+      assert.equal(data.expected_revision, revision++);
+      if (path.endsWith("/name-participants")) {
+        assert.equal(data.participants[0].name, "Testkontakt");
+        needsContact = false;
+      } else {
+        assert.equal(needsContact, false);
+        prepared = false;
+      }
+    }
     if (path.endsWith("/draft") || path.endsWith("/submit")) {
       const d = route.request().postDataJSON();
       assert.equal(d.expected_revision, revision);
@@ -70,12 +88,13 @@ try {
     await route.fulfill({ json: record() });
   });
   await page.goto(origin + "/?fall=" + id);
-  await page.getByRole("button", { name: "Los geht’s" }).waitFor();
+  await page.getByLabel("Meine Angaben und die beschriebenen Grenzen stimmen").check();
+  await page.getByRole("button", { name: "Angaben bestätigen und starten" }).click();
+  await page.getByRole("heading", { name: "Ist MFA aktiv?" }).waitFor();
   assert.equal(
     await page.getByRole("button", { name: "Prüfarbeitsplatz öffnen" }).count(),
     0,
   );
-  await page.getByRole("button", { name: "Los geht’s" }).click();
   await page.getByRole("heading", { name: "Ist MFA aktiv?" }).waitFor();
   await page.getByRole("button", { name: /^A\s+Ja$/ }).click();
   await page.getByLabel("Erläuterung").fill("Für die Administratoren aktiv.");

@@ -6,6 +6,11 @@ type Review = {
   fulfillment?: string;
   finding?: string;
   rationale?: string;
+  question_results?: {
+    question: string; fulfillment: string; finding: string; rationale: string;
+    evidence_reference: string; knowledge_reference: string; recommendation: string;
+    source_quotes?: { label: string; quote: string }[];
+  }[];
 };
 export type ReleasedReport = {
   id: string;
@@ -117,6 +122,18 @@ export function reportPdf(caseId: string, r: ReleasedReport): Promise<Buffer> {
       .text(names.get(id) || id);
     title("Bewertung");
     body(v.fulfillment || "–");
+    if (v.question_results?.length) {
+      for (const q of v.question_results) {
+        title(q.question);
+        body(q.fulfillment + " · " + q.finding);
+        body(q.rationale);
+        for (const citation of q.source_quotes ?? []) body(citation.label + " · „" + citation.quote + "“");
+        if (q.evidence_reference) body("Nachweis: " + q.evidence_reference);
+        if (q.knowledge_reference) body("Fundstelle: " + q.knowledge_reference);
+        if (q.recommendation) body("Empfehlung: " + q.recommendation);
+      }
+      continue;
+    }
     if (v.finding) {
       title("Feststellung");
       body(v.finding);
