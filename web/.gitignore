@@ -1,0 +1,3 @@
+data/
+playwright-report/
+*.log

@@ -61,7 +61,7 @@ export class AssessmentEscrow {
     ], { payer: wallet });
   }
 
-  async settle(order: AssessmentOrder, input: UTxO, decision: keyof typeof settlements, wallet: TxWallet) {
+  async settle(order: AssessmentOrder, input: UTxO, decision: keyof typeof settlements, wallet: TxWallet | string) {
     const { action, signer, beneficiary } = settlements[decision];
     const bounds = decision === "accept" ? { until: order.acceptBy } :
       { from: (decision === "refundLate" ? order.deliverBy : order.acceptBy) + 1000 };
