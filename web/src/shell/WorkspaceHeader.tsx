@@ -84,6 +84,28 @@ export function WorkspaceHeader({ logo, role, surface, name, email, tab, hasMess
   const loggedIn = Boolean(name || email)
   const full = loggedIn && !accountOnly
   const company = role === 'c'
+  const [unread, setUnread] = useState(hasMessages)
+  useEffect(()=>{
+    setUnread(hasMessages)
+    if (!company || !full) return
+    const controller = new AbortController()
+    async function checkInbox(){
+      try {
+        const response = await fetch(projectLink('/api/projekte?unread=company',tab ?? null), {
+          cache:'no-store',signal:controller.signal,
+          headers:tab ? {'X-Portal-Tab':tab} : {},
+        })
+        if (response.ok) {
+          const result = await response.json()
+          if (!controller.signal.aborted && typeof result.unread === 'boolean') setUnread(result.unread)
+        }
+      } catch { /* An unavailable inbox must not interrupt an assessment. */ }
+    }
+    void checkInbox()
+    window.addEventListener('focus',checkInbox)
+    return ()=>{controller.abort();window.removeEventListener('focus',checkInbox)}
+  },[company,full,tab,hasMessages])
+  const inboxLabel = company && unread ? t('Nachrichten · Neue Bewerbung','Messages · New application') : t('Nachrichten','Messages')
   const initials = (name || email || '').split('@')[0].trim().split(/[.\s_-]+/).slice(0,2).map(p=>p[0]).join('').toUpperCase()
   const profileTitle = company ? t('Unternehmensprofil','Company profile') : t('Mein Profil','My profile')
   const pioneer = t('Pionier','Pioneer'), business = t('Unternehmen','Company')
@@ -128,7 +150,7 @@ export function WorkspaceHeader({ logo, role, surface, name, email, tab, hasMess
         {([['projects',t('Projekte','Projects')],['assessments','Assessments'],['profile',profileTitle]] as const).map(([k,label])=>
           <a key={k} href={url(k)} aria-current={surface===k?'page':undefined}>{label}</a>)}
       </nav>
-      <a className={'xp-mail'+(hasMessages?' xp-dot':'')} href={url('messages')} aria-label={t('Nachrichten','Messages')} title={t('Nachrichten','Messages')}><Mail size={19}/></a>
+      <a className={'xp-mail'+(company&&unread?' xp-dot':'')} href={url('messages')} aria-label={inboxLabel} title={inboxLabel}><Mail size={19}/></a>
       <span className="xp-divider"/>
     </>}
     <button className="xp-person" type="button" title={who} aria-label={who} aria-expanded={open==='account'} onClick={()=>show(open==='account'?null:'account')}>

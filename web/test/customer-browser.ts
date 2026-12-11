@@ -54,6 +54,8 @@ try {
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname;
+    if (path === "/api/projekte" && url.searchParams.get("unread") === "company")
+      return route.fulfill({ json: { unread: true } });
     if (path === "/api/assessment/fee/" + id)
       return route.fulfill({ json: { enabled: true, ada: 1000, state: "open" } });
     if (path === "/api/auth/methods")
@@ -102,6 +104,7 @@ try {
   await page.getByRole("button", {name:"Dark",exact:true}).click();
   await page.keyboard.press("Escape");
   await page.getByRole("heading", {name:translated}).waitFor({timeout:4000});
+  await page.getByRole("link", {name:"Messages · New application"}).waitFor({timeout:4000});
   assert.equal(await page.locator("html").getAttribute("lang"),"en");
   assert.equal(await page.locator("html").getAttribute("data-theme"),"dark");
   assert.equal(await page.locator(".xp-role").innerText(),"Company");
