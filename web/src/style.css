@@ -464,7 +464,7 @@ a {
 }
 .entry {
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 32px;
   min-height: min(750px, calc(100vh - 135px));
 }
@@ -501,6 +501,7 @@ main:has(.entry) {
   font-size: 17px;
   max-width: 520px;
 }
+.entry-intro li { overflow-wrap: anywhere; }
 .entry-intro ol {
   list-style: none;
   padding: 0;
@@ -520,10 +521,13 @@ main:has(.entry) {
   font-size: 28px;
 }
 .entry-intro small {
+  color: #e3eee7;
   line-height: 1.45;
 }
+.entry-access, .entry-card, .entry-card form { min-width: 0; }
 .entry-access {
   display: grid;
+  grid-template-columns: minmax(0,1fr);
   place-items: center;
 }
 .entry-card {
@@ -582,21 +586,16 @@ main:has(.entry) {
 }
 @media (max-width: 780px) {
   .entry {
-    grid-template-columns: 1fr;
-    gap: 18px;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+    gap: 16px;
   }
-  .entry-intro {
-    gap: 20px;
-  }
-  .entry-card {
-    width: 100%;
-  }
-  .entry-intro ol {
-    gap: 6px;
-  }
-  .entry-intro li {
-    padding: 10px;
-  }
+  .entry-intro { gap: 12px; }
+  .entry-intro h1 { font-size: clamp(26px, 7vw, 32px); margin: 0 0 8px; }
+  .entry-intro p { font-size: 16px; }
+  .entry-card { width: min(100%, 420px); padding: 22px; }
+  .entry-intro ol { display: none; }
+  .entry-card form > div { flex-direction: column; }
 }
 .assessment-select {
   display: flex;
