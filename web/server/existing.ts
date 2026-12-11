@@ -4,6 +4,9 @@ import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { DB } from "./db.ts";
 import { digest, selectedSession } from "./session.ts";
+import { assessorRoutes, type CaseApi } from "./assessor.ts";
+import { feeRoutes } from "./fee.ts";
+import { problem } from "./wallet.ts";
 
 const backend = () => process.env.PORTAL_CASE_BACKEND;
 export function xportalCookieName() {
@@ -101,6 +104,7 @@ export function existingCaseRoutes(
     req: FastifyRequest,
     cookies: readonly (readonly [string, string])[],
     method = req.method,
+    payload?: Record<string, unknown>,
   ) {
     const upstream = new URL("/api/nis2/agent", backend());
     upstream.searchParams.set("agent", "1");
@@ -115,13 +119,17 @@ export function existingCaseRoutes(
         "X-Forwarded-Host": origin.hostname,
         "X-Forwarded-Proto": origin.protocol.slice(0, -1),
         Origin: origin.origin,
-        "Content-Type": req.headers["content-type"] ?? "application/json",
+        "Content-Type": payload
+          ? "application/json"
+          : (req.headers["content-type"] ?? "application/json"),
         Cookie: cookies.map((pair) => pair.join("=")).join("; "),
       },
       body:
         method !== "POST"
           ? undefined
-          : Buffer.isBuffer(req.body)
+          : payload
+            ? JSON.stringify(payload)
+            : Buffer.isBuffer(req.body)
             ? new Uint8Array(req.body)
             : JSON.stringify(req.body ?? {}),
       redirect: "error",
@@ -195,6 +203,23 @@ export function existingCaseRoutes(
         "#overview",
     };
   });
+
+  // Assessor steps and the customer's fee call the case API with the user's own session.
+  const cases: CaseApi = async (req, route, body) => {
+    const cookies = await sessionCookies(req);
+    if (!cookies) throw problem("Bitte erneut mit Ihrem XPORTAL-Konto anmelden.", 401);
+    const response = await send(route, req, cookies, body ? "POST" : "GET", body);
+    if (!response) throw problem("Die Fallbearbeitung ist gerade nicht erreichbar.", 503);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data)
+      throw problem(
+        data?.detail || "Die Anfrage konnte nicht verarbeitet werden.",
+        response.ok ? 502 : response.status,
+      );
+    return data;
+  };
+  assessorRoutes(app, db, cases);
+  feeRoutes(app, db, cases);
 
   app.route({
     method: ["GET", "POST"],

@@ -23,16 +23,21 @@ export interface QuestionnairePersistence {
   choices?: readonly string[];
 }
 type Page = "welcome" | "question" | "summary" | "pause";
+export interface QuestionnaireConsent {
+  title: string;
+  text: string;
+  accept: () => Promise<void>;
+}
 export function Questionnaire({
   c,
   update,
   persistence,
-  onExit,
+  consent,
 }: {
   c: CaseView;
   update: (v: CaseView) => void;
   persistence?: QuestionnairePersistence;
-  onExit?: () => void;
+  consent?: QuestionnaireConsent;
 }) {
   const questions = c.profile.questions;
   const firstOpen = questions.findIndex((q) => !c.answers[q.id]?.choice);
@@ -43,7 +48,8 @@ export function Questionnaire({
   );
   const [status, setStatus] = useState(""),
     [error, setError] = useState(""),
-    [busy, lock] = useState(false);
+    [busy, lock] = useState(false),
+    [agreed, agree] = useState(false);
   const model = useRef(c),
     current = useRef(draft),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
@@ -150,42 +156,52 @@ export function Questionnaire({
     setError("");
   }
   const resume = () => move(firstOpen < 0 ? questions.length - 1 : firstOpen);
+  const start = () =>
+    void act(async () => {
+      if (consent && page === "welcome") await consent.accept();
+      resume();
+    });
+  const topics = [...new Set(questions.map((v) => v.topic))];
+  const open = questions.length - answered;
   return (
     <>
-      {onExit && (
-        <button
-          className="btn q"
-          disabled={busy}
-          onClick={() => void act(onExit)}
-        >
-          <ArrowLeft size={16} /> Zum Auftrag
-        </button>
-      )}
       <div className="progressline">
-        <span>Fragebogen · {c.profile.scope}</span>
+        <span className="ink">
+          {page === "question"
+            ? q.topic
+            : page === "summary"
+              ? "Abschluss"
+              : "Fragebogen"}
+        </span>
         <span>
-          {answered} von {questions.length} beantwortet
+          {page === "question"
+            ? "Frage " + (index + 1) + " von " + questions.length
+            : answered + " von " + questions.length + " beantwortet"}
         </span>
       </div>
-      <div className="bars">
-        {questions.map((v, i) => (
-          <i
-            key={v.id}
-            className={
-              c.answers[v.id]?.choice
-                ? "done"
-                : page === "question" && i === index
-                  ? "active"
-                  : ""
-            }
-          />
-        ))}
+      <div className="bars" aria-hidden="true">
+        {topics.map((topic) => {
+          const set = questions.filter((v) => v.topic === topic);
+          const done = set.filter((v) => c.answers[v.id]?.choice).length;
+          const here = page === "question" && q.topic === topic;
+          return (
+            <i
+              key={topic}
+              title={topic}
+              className={here ? "active" : ""}
+              style={{
+                flexGrow: set.length,
+                ["--fill" as string]: done / set.length,
+              }}
+            />
+          );
+        })}
       </div>
       <div className="columns">
         <section className="card stage sheet">
           {page === "welcome" || page === "pause" ? (
             <>
-              <span className="eyebrow">{c.profile.version}</span>
+              <span className="eyebrow">{c.name}</span>
               <h1>
                 {page === "pause"
                   ? "Zwischenstand gespeichert"
@@ -196,17 +212,29 @@ export function Questionnaire({
               <p>
                 {page === "pause"
                   ? "Ihre Angaben sind im Fall gespeichert. Sie können das Fenster schließen und sich später erneut anmelden."
-                  : "Beantworten Sie die Fragen Ihres Prüfauftrags. Zu jeder Antwort können Sie einen Nachweis anfügen."}
+                  : "Sie können jederzeit zurückgehen und Antworten ändern. Alles wird automatisch gespeichert."}
               </p>
-              <div className="pillrow">
-                {[...new Set(questions.map((q) => q.topic))].map((topic) => (
-                  <span className="chip mute" key={topic}>
-                    {topic}
-                  </span>
-                ))}
-              </div>
-              <div className="actions">
-                <button className="btn p" onClick={resume}>
+              <div className="actions column">
+                {consent && page === "welcome" && (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={agreed}
+                      onChange={(e) => agree(e.target.checked)}
+                    />
+                    <span>
+                      <strong>{consent.title}</strong>
+                      <small>{consent.text}</small>
+                    </span>
+                  </label>
+                )}
+                <button
+                  className="btn p big"
+                  disabled={
+                    busy || (!!consent && page === "welcome" && !agreed)
+                  }
+                  onClick={start}
+                >
                   {Object.keys(c.answers).length ? "Fortsetzen" : "Los geht’s"}
                   <ArrowRight />
                 </button>
@@ -216,21 +244,24 @@ export function Questionnaire({
             <>
               <span className="eyebrow">Fragebogen · Abschluss</span>
               <h1>Ihre Antworten prüfen</h1>
-              {questions.map((v, i) => (
-                <div className="summaryrow" key={v.id}>
-                  <div>
-                    <strong>{v.topic}</strong>
-                    <p>
-                      {c.answers[v.id]?.choice || "Offen"} ·{" "}
-                      {c.answers[v.id]?.evidence?.name ||
-                        "Kein Nachweis angefügt"}
-                    </p>
+              <div className="summarylist">
+                {questions.map((v, i) => (
+                  <div className="summaryrow" key={v.id}>
+                    <div>
+                      <span className="lbl mono">{v.id}</span>
+                      <strong>{v.title}</strong>
+                      <p>
+                        {c.answers[v.id]?.choice || "Offen"} ·{" "}
+                        {c.answers[v.id]?.evidence?.name ||
+                          "Kein Nachweis angefügt"}
+                      </p>
+                    </div>
+                    <button className="btn q" onClick={() => move(i)}>
+                      Bearbeiten
+                    </button>
                   </div>
-                  <button className="btn q" onClick={() => move(i)}>
-                    Bearbeiten
-                  </button>
-                </div>
-              ))}
+                ))}
+              </div>
               <div className="actions">
                 <button
                   className="btn p"
@@ -258,10 +289,9 @@ export function Questionnaire({
           ) : (
             <>
               <div className="pillrow">
-                <span className="chip mute">
-                  Frage {index + 1} von {questions.length}
-                </span>
-                <span className="chip mute">{q.topic}</span>
+                <span className="chip mute mono">{q.id}</span>
+                {q.source && <span className="chip mute">{q.source}</span>}
+                <span className="spacer" />
                 {!persistence && (
                   <button
                     aria-pressed={draft.marked}
@@ -345,7 +375,12 @@ export function Questionnaire({
                   <strong>{q.example}</strong>
                 </div>
               )}
-              {q.source && <p className="lbl">{q.source}</p>}
+              {q.guidance && (
+                <div className="block">
+                  <span className="lbl">Darum fragen wir</span>
+                  <p className="prose">{q.guidance}</p>
+                </div>
+              )}
               {q.points.length > 0 && (
                 <>
                   <h3>Darauf achten wir</h3>
@@ -359,7 +394,8 @@ export function Questionnaire({
               <label className={"drop " + (draft.evidence ? "on" : "")}>
                 <Paperclip />
                 <span>
-                  {draft.evidence?.name || "Nachweis anfügen"}
+                  {draft.evidence?.name ||
+                    "Datei hierher ziehen oder auswählen"}
                   <small>
                     {persistence?.attach
                       ? "PDF, DOCX oder TXT · bis 10 MB"
@@ -402,23 +438,28 @@ export function Questionnaire({
             </>
           ) : (
             <>
-              <h2>Ihr Prüfprofil</h2>
-              <p>{c.profile.scope}</p>
-              <div className="sec">
-                <h3>Ihre Themen</h3>
-                {[...new Set(questions.map((q) => q.topic))].map((topic) => (
-                  <div className="topic" key={topic}>
-                    <CheckCircle2 />
-                    {topic}
-                  </div>
-                ))}
+              <span className="lbl">Ihre Themen</span>
+              <div className="topics">
+                {topics.map((topic) => {
+                  const set = questions.filter((v) => v.topic === topic);
+                  const complete = set.every((v) => c.answers[v.id]?.choice);
+                  return (
+                    <div
+                      className={"topic" + (complete ? " done" : "")}
+                      key={topic}
+                    >
+                      <CheckCircle2 />
+                      {topic}
+                    </div>
+                  );
+                })}
               </div>
-              <div className="sec">
-                <h3>Wer übernimmt danach?</h3>
-                <p>
-                  {c.senior} prüft Ihre eingereichten Angaben und gibt den
-                  Bericht frei.
-                </p>
+              <div className="foot stack">
+                <span className="num">{open}</span>
+                <small>
+                  {open === 1 ? "Frage offen" : "Fragen offen"} · {c.senior}{" "}
+                  bewertet Ihre Antworten und gibt den Bericht frei.
+                </small>
               </div>
             </>
           )}

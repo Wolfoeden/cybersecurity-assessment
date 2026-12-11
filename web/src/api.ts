@@ -13,6 +13,13 @@ let actorId = "";
 export function setActor(id: string) {
   actorId = id;
 }
+/** Headers that pick this tab's session, for requests outside api(). */
+export function portalHeaders(): Record<string, string> {
+  return {
+    "X-Portal-Tab": tabId(),
+    ...(actorId ? { "X-Portal-Actor": actorId } : {}),
+  };
+}
 export async function api<T>(
   url: string,
   method = "GET",

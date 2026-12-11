@@ -21,6 +21,22 @@ Der Senior erstellt unter „Kunden einladen“ einen Auftrag und gibt den angez
 
 Für den Betrieb mit bestehenden Fällen setzt der Dienst zusätzlich `PORTAL_CASE_BACKEND` auf die interne URL der XPORTAL-Fall-API und `PORTAL_CASE_SESSION_KEY` auf einen eigenen zufälligen 256-Bit-Schlüssel in Hex. Das neue Portal ruft die Fall-API im Kontext des bestätigten XPORTAL-Kontos auf. Fallnummern, Versionen, Rechte, Nachweise und Prüfspur bleiben in der ISMS-Datenbank. PostgreSQL im Portal hält die Anmeldung mit verschlüsselter Sitzung für den Fall-API-Aufruf. Das Prüfteam öffnet die bestehende Oberfläche über „Prüfarbeitsplatz öffnen“. Kunden bleiben bei ihren Aufgaben und den veröffentlichten Fragen im Portal. Die Nginx-Konfiguration unter `deploy/dev-portal.nginx` führt die Rückwege der Projektbörse zum XPORTAL-Backend. Das Portal kann die dort ausgestellte Sitzung auf derselben Domain nach Prüfung durch den Anmeldedienst übernehmen.
 
+## Ablauf bei bestehenden Fällen (Stand 11.12.2026)
+
+1. Der Kunde stellt eine Anfrage.
+2. Der Senior öffnet sie im Portal, legt den Prüfumfang fest und sendet das Angebot. Das Portal bestätigt dabei den Auftrag, speichert den Umfang und versendet ihn mit Kundenvorschau über die Fall-API. Mit dem Versand gibt der Senior die Standardfragen zum Umfang frei (`publish_questions`).
+3. Nimmt der Kunde das Angebot an, veröffentlicht die Fall-API die Fragen sofort. Dafür braucht die Fall-API den Stand aus dem XPORTAL-Branch `claude/practical-einstein-vf261e`. Ohne ihn erscheint beim Senior nach der Annahme der Knopf „Fragen freigeben“.
+4. Bewertung und Berichtsentwurf laufen im Prüfarbeitsplatz.
+5. Bei der Freigabe erzeugt das Portal die PDF und speichert sie. Der Senior signiert ihren SHA-256-Fingerprint mit seiner Wallet als CIP-20-Nachricht auf Preprod. Danach übermittelt das Portal den Bericht.
+6. Der Kunde überweist das Honorar mit einer einfachen Transaktion an das XPORTAL-Konto und lädt danach die PDF herunter. Es gibt keinen Escrow.
+
+| Variable | Bedeutung | Standard |
+|---|---|---|
+| `PORTAL_FEE_ADDRESS` | Preprod-Adresse, die das Honorar empfängt | die am 11.12.2026 benannte Adresse im Code |
+| `PORTAL_FEE_ADA` | Honorar in tADA | 1000 |
+
+Für Mainnet `PORTAL_FEE_ADDRESS` neu setzen.
+
 ## Öffentlicher Nachweis auf Cardano Preprod
 
 Für einen walletgebundenen Testfall vor dem Seed die beiden vereinbarten Zahlungsschlüssel-Hashes in `PREPROD_CUSTOMER_KEY` und `PREPROD_ASSESSOR_KEY` setzen. Der Seed gibt eine zufällige Auftragsreferenz aus. Den bestehenden Assessment-Escrow mit dieser Referenz und 5 tADA finanzieren und die freigegebene PDF über den Prüfer registrieren. Die Wallet-Transaktionen für Finanzierung und Lieferung werden außerhalb des Webservers mit den Bindings in `off-chain` signiert. Der Prüfer registriert ihre IDs mit authentifiziertem `POST /api/cases/:id/chain` und JSON `{revision,stage,hash}` (Stufen `funding` und `delivery`). Der Backend-Abgleich prüft Skriptadresse, Auftragsreferenz, Geldbetrag, verkettete Ausgaben, erwartete Schlüssel, Transaktionsgültigkeit und Dokumenthash. Der öffentliche Beleg ist eine Assessment-Escrow-Lieferung auf Preprod.
