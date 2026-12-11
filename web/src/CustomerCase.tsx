@@ -11,6 +11,7 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react";
+import { PdfProof } from "./PdfProof";
 import { Questionnaire } from "./Questionnaire";
 import {
   download,
@@ -153,12 +154,10 @@ export function CustomerCase({
   result,
   endpoint,
   setResult,
-  showList,
 }: {
   result: CaseResult;
   endpoint: (path: string) => string;
   setResult: (v: CaseResult) => void;
-  showList: () => void;
 }) {
   const latest = useRef(result);
   if (
@@ -270,13 +269,9 @@ export function CustomerCase({
             {senior && <span className="chip mute">Prüfer {senior}</span>}
           </div>
         </div>
-        {step === "scope" && !asking ? (
+        {step === "scope" && !asking && (
           <button className="btn" onClick={() => ask(true)}>
             <MessageSquare /> Rückfrage zum Umfang
-          </button>
-        ) : (
-          <button className="btn q" onClick={showList}>
-            Alle Aufträge
           </button>
         )}
       </div>
@@ -1146,17 +1141,33 @@ function PdfDownload({
   setFee: (v: Fee) => void;
 }) {
   const [anchor, setAnchor] = useState<Anchor["report"] | undefined>();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setSlow(true), 12000);
+    return () => window.clearTimeout(timeout);
+  }, [id]);
   const [wallet, pick] = useState("");
   useEffect(() => {
     let active = true;
-    api<Anchor>(endpoint("/release/" + id))
-      .then((v) => active && setAnchor(v.report))
-      .catch(() => active && setAnchor(null));
+    let timer: number | undefined;
+    const read = () => api<Anchor>(endpoint("/release/" + id))
+      .then((v) => {
+        if (!active) return;
+        setAnchor(v.report);
+        if (v.report?.state === "pending") timer = window.setTimeout(read, 7000);
+      })
+      .catch(() => {
+        if (active) timer = window.setTimeout(read, 10000);
+      });
+    void read();
     return () => {
+      window.clearTimeout(timer);
       active = false;
     };
   }, [id]);
-  if (anchor === undefined || !fee) return <p className="lbl">Wird geladen …</p>;
+  if (anchor === undefined || !fee) return <p className="lbl" role="status">{slow
+    ? "Der Zahlungs- und PDF-Status ist derzeit nicht abrufbar. Wir versuchen es erneut."
+    : "Zahlungs- und PDF-Status wird geladen …"}</p>;
   if (!anchor)
     return (
       <p className="lbl note">
@@ -1166,8 +1177,7 @@ function PdfDownload({
   const due = fee.enabled && fee.state !== "paid";
   return (
     <div className="block">
-      <span className="lbl">Fingerprint der PDF</span>
-      <p className="mono">{short(anchor.fingerprint)}</p>
+      <PdfProof key={anchor.fingerprint} report={anchor} />
       {anchor.hash && (
         <a
           className="lbl mono"
@@ -1181,7 +1191,9 @@ function PdfDownload({
           · {short(anchor.hash)}
         </a>
       )}
-      {due && fee.state === "pending" ? (
+      {anchor.state !== "anchored" ? (
+        <p role="status">Die Bestätigung des PDF-Fingerprints auf Cardano Preprod steht aus.</p>
+      ) : due && fee.state === "pending" ? (
         <div className="check static">
           <span className="spin" aria-hidden="true" />
           <span>
@@ -1195,6 +1207,10 @@ function PdfDownload({
             <span className="num">{fee.ada.toLocaleString("de-DE")}</span>
             <span className="muted">tADA Honorar</span>
           </div>
+          <p className="lbl note">Cardano Preprod · Testzahlung zuzüglich Netzwerkgebühr</p>
+          <details className="proof-details"><summary>Empfänger prüfen</summary>
+            <code>{fee.address}</code>
+          </details>
           <WalletPick value={wallet} pick={pick} />
           <button
             className="btn p big"

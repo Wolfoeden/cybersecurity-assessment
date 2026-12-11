@@ -1,9 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { planTransfer } from "../../off-chain/dist/index.js";
 import type { DB } from "./db.ts";
 import type { CaseApi } from "./assessor.ts";
-import { addWitness, onChain, preprodAddress, problem } from "./wallet.ts";
+import { addWitness, expiredUnconfirmed, onChain, preprodAddress, problem } from "./wallet.ts";
 
 // The customer pays the fee with a plain transfer when downloading the report PDF.
 // Preprod account named by the project lead on 11.12.2026; mainnet sets PORTAL_FEE_ADDRESS.
@@ -13,12 +14,14 @@ const PREPROD_FEE_ADDRESS =
 export function feeConfig() {
   const address = process.env.PORTAL_FEE_ADDRESS?.trim() || PREPROD_FEE_ADDRESS;
   const ada = Number(process.env.PORTAL_FEE_ADA || 1000);
-  const valid = !!preprodAddress(address) && Number.isFinite(ada) && ada > 0;
+  const micro = Math.round(ada * 1e6);
+  if (!preprodAddress(address) || !Number.isSafeInteger(micro) || micro < 1 || micro / 1e6 !== ada)
+    throw problem("Das Honorar ist ungültig konfiguriert.", 503);
   return {
-    enabled: valid,
+    enabled: true,
     address,
     ada,
-    lovelace: BigInt(Math.round(ada * 1e6)),
+    lovelace: BigInt(micro),
   };
 }
 
@@ -32,7 +35,7 @@ type Row = {
   signed_at: string | null;
   paid: string | null;
 };
-// A signed transaction that has not reached a block after this long may be prepared anew.
+// Minimum delay before checking actual transaction expiry.
 export const RETRY = "5 minutes";
 export const fresh = (signedAt: string | null) =>
   !!signedAt && Date.now() - new Date(signedAt).getTime() < 5 * 60 * 1000;
@@ -57,13 +60,15 @@ export function feeRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
         "UPDATE portal_fee SET paid=now() WHERE case_id=$1 AND hash=$2 RETURNING *",
         [id, row.hash],
       );
+    const pending = row?.signed && !row.paid && (fresh(row.signed_at) ||
+      !await expiredUnconfirmed(row.unsigned, row.hash).catch(() => false));
     return {
       enabled: cfg.enabled,
       ada: row ? Number(row.lovelace) / 1e6 : cfg.ada,
       address: cfg.address,
       state: row?.paid
         ? "paid"
-        : row?.signed && fresh(row.signed_at)
+        : pending
           ? "pending"
           : "open",
       hash: row?.signed ? row.hash : null,
@@ -71,16 +76,18 @@ export function feeRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
   }
   async function role(req: FastifyRequest) {
     const id = caseIdSchema.parse((req.params as { id: string }).id);
-    const data = await cases<{ viewer?: { case_role?: string } }>(
+    const data = await cases<{ viewer?: { case_role?: string }; case?: { process?: { step?: string } } }>(
       req,
       "/cases/" + id,
     );
-    return { id, role: data.viewer?.case_role ?? null };
+    return { id, role: data.viewer?.case_role ?? null, step: data.case?.process?.step };
   }
   async function customer(req: FastifyRequest) {
-    const { id, role: r } = await role(req);
+    const { id, role: r, step } = await role(req);
     if (r !== "customer")
       throw problem("Das Honorar überweist der Kunde dieses Auftrags.", 403);
+    if (step !== "bericht_uebermittelt" && step !== "abgeschlossen")
+      throw problem("Der Bericht ist noch nicht übermittelt.");
     return id;
   }
 
@@ -91,13 +98,14 @@ export function feeRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     const cfg = feeConfig();
     if (!cfg.enabled) throw problem("Die Überweisung ist noch nicht eingerichtet.");
     const [report] = await db.rows<{ case_id: string }>(
-      "SELECT case_id FROM portal_report WHERE case_id=$1",
+      "SELECT case_id FROM portal_report WHERE case_id=$1 AND anchored IS NOT NULL",
       [id],
     );
     if (!report) throw problem("Der Bericht ist noch nicht freigegeben.");
     const prior = await read(id);
     if (prior?.paid) throw problem("Das Honorar ist bereits überwiesen.");
-    if (prior?.signed && fresh(prior.signed_at))
+    if (prior?.signed && (fresh(prior.signed_at) ||
+        !await expiredUnconfirmed(prior.unsigned, prior.hash)))
       return { hash: prior.hash, unsigned: prior.unsigned, signed: prior.signed };
     const { address } = z
       .object({ address: z.string().min(10).max(300) })
@@ -107,7 +115,8 @@ export function feeRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     let built: { tx: string; txHash: string };
     try {
       built = await planTransfer(payer.address, cfg.address, cfg.lovelace, [
-        "XPORTAL Honorar " + id,
+        // Distinct payments even for two simultaneous orders from the same wallet.
+        "XPORTAL Assessment " + randomUUID(),
       ]);
     } catch (e) {
       req.log.warn({ err: e }, "fee plan failed");
@@ -122,8 +131,8 @@ export function feeRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
        ON CONFLICT(case_id) DO UPDATE SET payer=EXCLUDED.payer,lovelace=EXCLUDED.lovelace,
          hash=EXCLUDED.hash,unsigned=EXCLUDED.unsigned,signed=NULL,signed_at=NULL
        WHERE portal_fee.paid IS NULL AND (portal_fee.signed IS NULL
-         OR portal_fee.signed_at < now() - interval '${RETRY}') RETURNING *`,
-      [id, payer.address, String(cfg.lovelace), built.txHash, built.tx],
+         OR (portal_fee.hash=$6 AND portal_fee.signed_at < now() - interval '${RETRY}')) RETURNING *`,
+      [id, payer.address, String(cfg.lovelace), built.txHash, built.tx, prior?.hash ?? null],
     );
     if (!saved) throw problem("Die Überweisung läuft bereits. Bitte neu laden.");
     return { hash: saved.hash, unsigned: saved.unsigned, signed: null };

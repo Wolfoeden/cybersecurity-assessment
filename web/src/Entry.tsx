@@ -114,9 +114,8 @@ export function Entry() {
   return (
     <div className="entry">
       <section className="entry-intro">
-        <b className="wordmark">XPORTAL</b>
+        <span className="entry-brand">XPORTAL · Assessment</span>
         <div>
-          <span className="eyebrow">Cybersecurity Assessment</span>
           <h1>Ihr Sicherheits-Assessment</h1>
           <p>
             Fragen beantworten, Nachweise einreichen und den freigegebenen

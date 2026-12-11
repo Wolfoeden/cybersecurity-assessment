@@ -623,6 +623,16 @@ function Release({
               witness,
             }),
         );
+      let proof = prepared.report;
+      for (let attempt = 0; proof?.state !== "anchored" && attempt < 12; attempt++) {
+        if (attempt) await new Promise((resolve) => setTimeout(resolve, 6000));
+        proof = (await api<Anchor>(endpoint("/release/" + c.id))).report;
+        setAnchor(proof);
+        if (!proof || proof.fingerprint !== prepared.report?.fingerprint)
+          throw Error("Der Bericht hat sich geändert. Bitte neu laden.");
+      }
+      if (proof?.state !== "anchored")
+        throw Error("Die Bestätigung steht noch aus. Sobald sie vorliegt, können Sie den Bericht ohne neue Signatur übermitteln.");
       await api(endpoint("/release/" + c.id + "/deliver"), "POST", {});
       await read();
       await reload();
@@ -681,11 +691,11 @@ function Release({
             )}
           </div>
         )}
-        {!(delivered && anchor?.hash) && (
+        {!(delivered && anchor?.state === "anchored") && (
           <>
             <p className="muted">
               Die Freigabe erzeugt die PDF. Sie signieren den Fingerprint mit
-              Ihrer Wallet, dann geht der Bericht an den Kunden.
+              Ihrer Wallet. Nach der Bestätigung auf Cardano Preprod geht der Bericht an den Kunden.
             </p>
             {anchor?.state !== "pending" && anchor?.state !== "anchored" && (
               <WalletPick value={wallet} pick={pick} />
@@ -694,13 +704,14 @@ function Release({
               className="btn p big"
               disabled={
                 busy ||
-                (anchor?.state !== "pending" &&
-                  anchor?.state !== "anchored" &&
+                anchor?.state === "pending" ||
+                (anchor?.state !== "anchored" &&
                   !wallets().length)
               }
               onClick={() => void release()}
             >
-              <Check /> Bericht freigeben
+              <Check /> {anchor?.state === "pending" ? "Netzbestätigung ausstehend" :
+                anchor?.state === "anchored" ? "Bericht übermitteln" : "Bericht freigeben"}
             </button>
           </>
         )}

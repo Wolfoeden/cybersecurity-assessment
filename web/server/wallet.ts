@@ -43,7 +43,23 @@ export async function onChain(hash: string) {
     body: JSON.stringify({ _tx_hashes: [hash] }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!r.ok) return false;
-  const [s] = (await r.json()) as { num_confirmations?: number | null }[];
-  return (s?.num_confirmations ?? 0) > 0;
+  if (!r.ok) throw problem("Cardano Preprod ist gerade nicht erreichbar.", 503);
+  const rows = await r.json() as { tx_hash: string; num_confirmations: number | null }[];
+  if (!Array.isArray(rows) || rows.some(row => row.tx_hash !== hash))
+    throw problem("Die Netzwerkantwort passt nicht zur Transaktion.", 503);
+  return rows.some(row => Number.isSafeInteger(row.num_confirmations) && Number(row.num_confirmations) > 0);
+}
+
+// A timeout in the browser is not proof of failure. Keep the same transaction
+// until its on-chain validity has ended and the index still reports no block.
+export async function expiredUnconfirmed(unsigned: string, hash: string) {
+  const expiry = C.Transaction.from_hex(unsigned).body().ttl_bignum();
+  if (!expiry) return false;
+  const tip = await fetch("https://preprod.koios.rest/api/v1/tip", {
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!tip.ok) return false;
+  const [block] = await tip.json() as { abs_slot: number }[];
+  return Number.isSafeInteger(block?.abs_slot) &&
+    block.abs_slot > Number(expiry.to_str()) + 60 && !(await onChain(hash));
 }

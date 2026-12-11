@@ -1,3 +1,4 @@
+import { Brand } from "./Brand";
 import { ExistingCases } from "./ExistingCases";
 import { Entry, EntryDetails, Invitation, CustomerScope } from "./Entry";
 import React, { useEffect, useState } from "react";
@@ -6,6 +7,7 @@ import {
   ArrowRight,
   LogOut,
   Monitor,
+  CircleUserRound,
   Moon,
   RefreshCw,
   Sun,
@@ -94,14 +96,27 @@ function App() {
   return (
     <div className="app">
       <header className="card bar">
-        <b className="wordmark">XPORTAL</b>
+        <Brand />
         <span className="sep" />
-        <span className="barname">Ihr Sicherheits-Assessment</span>
+        <span className="barname">Assessment</span>
         <span className="spacer" />
+        <div id="case-navigation" />
+        <details className="account-menu" onKeyDown={(e) => {
+          if (e.key === "Escape") e.currentTarget.open = false;
+        }} onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+        }}>
+          <summary aria-label="Profil und Einstellungen" title="Profil und Einstellungen">
+            <CircleUserRound size={20} />
+            <span>{user?.name || "Einstellungen"}</span>
+          </summary>
+          <div className="card account-panel">
+            {user && <strong>{user.name}</strong>}
+            <span className="lbl">Darstellung</span>
         <div className="themes" aria-label="Darstellung">
           {[Monitor, Sun, Moon].map((Icon, i) => {
             const t = ["system", "light", "dark"][i],
-              l = ["System", "Hell", "Dunkel"][i];
+              l = ["Grün", "Hell", "Dunkel"][i];
             return (
               <button
                 key={t}
@@ -110,29 +125,18 @@ function App() {
                 aria-pressed={theme === t}
                 onClick={() => setTheme(t)}
               >
-                <Icon size={16} />
+                <Icon size={16} /> {l}
               </button>
             );
           })}
         </div>
-        {user && (
-          <>
-            <span className="chip mute role">
-              {user.existingCases ? (
-                user.name
-              ) : (
-                <>
-                  {user.role === "senior"
-                    ? "Prüfer"
-                    : user.role === "pioneer"
-                      ? "Pionier"
-                      : "Kunde"}{" "}
-                  · {user.name}
-                </>
-              )}
-            </span>
+            {user && user.existingCases && <>
+              <a href="/projekte?bereich=profil">Mein Profil</a>
+              <a href="/projekte">Projekte</a>
+            </>}
+            {user && (
             <button
-              className="ib"
+              className="btn q"
               title="Abmelden"
               aria-label="Abmelden"
               onClick={async () => {
@@ -144,10 +148,11 @@ function App() {
                 }
               }}
             >
-              <LogOut size={18} />
+              <LogOut size={16} /> Abmelden
             </button>
-          </>
-        )}
+            )}
+          </div>
+        </details>
       </header>
       <main>
         {error && <p role="alert">{error}</p>}

@@ -464,7 +464,7 @@ a {
 }
 .entry {
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 32px;
   min-height: min(750px, calc(100vh - 135px));
 }
@@ -478,9 +478,8 @@ main:has(.entry) {
   gap: 40px;
   padding: clamp(24px, 4vw, 48px);
   border-radius: 20px;
-  background:
-    radial-gradient(ellipse at 10% 0%, #233b30, transparent 62%),
-    linear-gradient(150deg, #1a2b23, #101c17 85%);
+  background: linear-gradient(160deg, #0d3527a8, #09271999 38%, #091d15ed 96%),
+    url("./ort-abend.webp") center / cover;
   color: #e2ece6;
 }
 .entry-intro h1,
@@ -502,6 +501,7 @@ main:has(.entry) {
   font-size: 17px;
   max-width: 520px;
 }
+.entry-intro li { overflow-wrap: anywhere; }
 .entry-intro ol {
   list-style: none;
   padding: 0;
@@ -511,10 +511,8 @@ main:has(.entry) {
   margin: 0;
 }
 .entry-intro li {
-  padding: 16px;
-  border: 1px solid #576c5e;
-  border-radius: 16px;
-  background: #1a3027;
+  padding: 16px 4px 0;
+  border-top: 1px solid #fff6;
   display: grid;
   align-content: start;
   gap: 6px;
@@ -523,10 +521,13 @@ main:has(.entry) {
   font-size: 28px;
 }
 .entry-intro small {
+  color: #e3eee7;
   line-height: 1.45;
 }
+.entry-access, .entry-card, .entry-card form { min-width: 0; }
 .entry-access {
   display: grid;
+  grid-template-columns: minmax(0,1fr);
   place-items: center;
 }
 .entry-card {
@@ -585,21 +586,16 @@ main:has(.entry) {
 }
 @media (max-width: 780px) {
   .entry {
-    grid-template-columns: 1fr;
-    gap: 18px;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+    gap: 16px;
   }
-  .entry-intro {
-    gap: 20px;
-  }
-  .entry-card {
-    width: 100%;
-  }
-  .entry-intro ol {
-    gap: 6px;
-  }
-  .entry-intro li {
-    padding: 10px;
-  }
+  .entry-intro { gap: 12px; }
+  .entry-intro h1 { font-size: clamp(26px, 7vw, 32px); margin: 0 0 8px; }
+  .entry-intro p { font-size: 16px; }
+  .entry-card { width: min(100%, 420px); padding: 22px; }
+  .entry-intro ol { display: none; }
+  .entry-card form > div { flex-direction: column; }
 }
 .assessment-select {
   display: flex;
@@ -1226,3 +1222,55 @@ main:has(.entry) {
 .assessment-question { padding-bottom: 1.5rem; overflow-wrap: anywhere; }
 .assessment-question section + section { border-top: 1px solid var(--line, #83968a); padding-top: 1rem; }
 .assessment-question .prose { white-space: pre-wrap; }
+
+
+/* Shared with the project workspace. The monitor preset uses XPORTAL green. */
+html[data-theme="system"] {
+  color-scheme: light;
+  --bg: #edf5ef;
+  --page-bg: var(--bg);
+  --panel: #fff;
+  --panel2: #eef6f1;
+  --ink: #15291e;
+  --body: #354e40;
+  --muted: #506b5c;
+  --line: #d3e2d9;
+  --line2: #b2cabb;
+  --brand: #14663f;
+  --brand-text: #136740;
+  --on-brand: white;
+  --brand-soft: #e4f4e9;
+}
+html[data-theme="dark"] {
+  --bg: #070a09;
+  --page-bg: var(--bg);
+  --panel: #121714;
+  --panel2: #1b261f;
+  --line: #2a3930;
+  --line2: #475f50;
+}
+.portal-brand { display: flex; padding-block: 10px; color: var(--ink); }
+.portal-brand svg { height: 18px; width: auto; }
+.entry-brand { color: white; font-size: 14px; font-weight: 550; }
+.bar:has(details[open]) { z-index: 20; overflow: visible; }
+.account-menu { position: relative; }
+.account-menu summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 9px 12px; cursor: pointer; border: 1px solid var(--line); border-radius: 24px; color: var(--ink); font-size: 14px; }
+.account-menu summary span { max-width: 22ch; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.account-menu summary::-webkit-details-marker { display: none; }
+.account-panel { display: grid; position: absolute; z-index: 30; right: 0; top: calc(100% + 10px); width: min(320px, calc(100vw - 42px)); padding: 18px; gap: 12px; overflow-wrap: anywhere; box-shadow: 0 16px 44px #09281724; }
+.account-panel a { color: var(--brand-text); font-size: 15px; padding: 6px 0; }
+.account-panel .themes { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.account-panel .themes button { width: auto; height: auto; padding: 8px; gap: 5px; font-size: 13px; display: flex; align-items: center; }
+.account-panel .themes button[aria-pressed=true] { background: var(--brand); color: var(--on-brand); border-radius: 20px; }
+@media (max-width: 760px) {
+  .account-menu summary span, .bar .barname, .bar .sep { display: none; }
+  .account-menu summary { padding: 8px; }
+  .portal-brand svg { height: 15px; }
+  #case-navigation button { font-size: 13px; padding: 6px; gap: 3px; }
+}
+
+.proof-details { min-width: 0; padding: 14px; background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; }
+.proof-details summary { font-weight: 550; color: var(--brand-text); cursor: pointer; }
+.proof-details > :not(summary) { display: block; margin-top: 10px; }
+.proof-details code, .proof-details input { overflow-wrap: anywhere; max-width: 100%; font-size: 13px; }
+.proof-details input::file-selector-button { color: var(--ink); background: var(--panel); border: 1px solid var(--line2); border-radius: 20px; padding: 8px 12px; cursor: pointer; }
