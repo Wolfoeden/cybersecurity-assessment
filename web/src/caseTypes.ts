@@ -73,6 +73,7 @@ export type CaseRecord = {
   exclusions?: string;
   revision: number;
   scope_review_status?: string;
+  order_deadline?: string | null;
   scope_sent_message?: string | null;
   questionnaire_publication?: { scope_version: number } | null;
   scope_version?: number;
@@ -81,7 +82,13 @@ export type CaseRecord = {
   customer_decision?: { at?: string } | null;
   pilot_ack?: Record<string, unknown>;
   tasks?: Task[];
-  evidence?: { id: string; name: string; question_ids?: string[] }[];
+  evidence?: {
+    id: string;
+    name: string;
+    status?: string;
+    question_ids?: string[];
+    has_original?: boolean;
+  }[];
   assessment_reference?: string;
   customer_input_editable?: boolean;
   customer_scope_input?: { fields: Record<string, string> };
@@ -98,6 +105,7 @@ export type CaseRecord = {
   measures_access?: { enabled: boolean; reason?: string };
   reports?: Report[];
   assessment_profile?: unknown;
+  team_assignment?: { senior?: string | null; junior?: string | null };
   criteria?: Criterion[];
   process?: {
     label?: string;
