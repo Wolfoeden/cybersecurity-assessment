@@ -1,7 +1,7 @@
 {
   "name": "cybersecurity-assessment-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for cybersecurity-assessment — importable as a library",
+  "description": "Assessment transactions, report fingerprints and protocol settings",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

@@ -18,6 +18,7 @@ const auditLabels: Record<string, string> = {
   "process.team_assigned": "Senior zugeordnet",
   "process.junior_added": "Junior hinzugefügt",
   "process.team_reassigned": "Team geändert",
+  "questionnaire.prepared": "Fragebogen bereitgestellt",
   "scope.sent_for_customer_review": "Angebot gesendet",
   "scope.customer_confirmed": "Angebot angenommen",
   "tasks.selection_published": "Fragen freigegeben",
@@ -50,7 +51,7 @@ export function AssessorDetails({
         <h2>Freigegebene Fragen</h2>
         {!tasks.length && (
           <p>
-            Der Kunde sieht die Fragen, sobald er das Angebot angenommen hat.
+            Die Fragen erscheinen hier, sobald der Kunde den Prüfumfang bestätigt hat.
           </p>
         )}
         {tasks.map((task) => {
@@ -106,21 +107,7 @@ export function AssessorDetails({
         ) : null}
       </section>
     );
-  return (
-    <section className="card sheet assessor-detail">
-      <h2>
-        {tab === "Bericht" ? "Berichtsentwurf" : "Bewertungen bearbeiten"}
-      </h2>
-      <p>
-        {tab === "Bericht"
-          ? "Feststellungen und Berichtsentwurf werden in der fachlichen Prüfung bearbeitet. Die Berichtfreigabe erscheint hier, sobald der Entwurf dafür bereit ist."
-          : "Bewerten Sie Nachweise und Kundenantworten und öffnen Sie bei Bedarf Serafin mit den Fundstellen."}
-      </p>
-      <button className="btn p" onClick={workspace}>
-        Fachliche Prüfung öffnen <ArrowRight size={16} />
-      </button>
-    </section>
-  );
+  return null;
 }
 
 function Audit({ id, endpoint }: { id: string; endpoint: Endpoint }) {

@@ -33,7 +33,7 @@ function record() {
         {
           id: "K-01",
           title: "Authentisierung",
-          subquestions: [{ id: "K-01-Q1", question: "Ist MFA aktiv?" }],
+          subquestions: [{ id: "K-01-Q1", question: "Ist MFA aktiv?" }, { id: "K-01-Q2", question: "Sind Ausnahmen dokumentiert?" }],
         },
       ],
       tasks: [{ id: "T-01", criterion_id: "K-01", status: "Entwurf" }],
@@ -46,6 +46,8 @@ try {
       path = url.pathname,
       method = route.request().method();
     if (method === "POST") writes.push(path);
+    if (path === "/api/assessment/fee/" + id)
+      return route.fulfill({ json: { enabled: true, ada: 1000, state: "open" } });
     if (path === "/api/auth/methods")
       return route.fulfill({ json: { existingCases: true } });
     if (path === "/api/me")
@@ -64,9 +66,13 @@ try {
     if (path === "/api/assessment/cases") return route.fulfill({ json: [] });
     if (path === "/api/assessment/intake-queue")
       return route.fulfill({ json: [{ id }] });
-    if (path === "/api/assessment/offer/" + id) {
+    if (path.endsWith("/questionnaire/options"))
+      return route.fulfill({ json: [{ id: "K-01-Q1", required: false, reason: "Passt zum Auftrag" }, { id: "K-01-Q2", required: false, reason: "Passt zum Auftrag" }] });
+    if (path === "/api/assessment/cases/" + id + "/questionnaire/prepare") {
       const offer = route.request().postDataJSON();
       assert.equal(offer.scope, "Administratorkonten und MFA im Kundenportal");
+      assert.deepEqual(offer.question_ids, ["K-01-Q1"]);
+      assert.equal(offer.expected_revision, revision);
       state = "zur_kundenpruefung";
       revision++;
     }
@@ -74,23 +80,27 @@ try {
   });
   await page.goto(origin + "/");
   const queue = page.getByRole("button", {
-    name: "Übernehmen und Angebot erstellen",
+    name: "Anfrage übernehmen",
   });
   await queue.click();
-  await page.getByRole("heading", { name: "Prüfumfang und Angebot" }).waitFor();
+  await page.getByRole("heading", { name: "Fragebogen bereitstellen" }).waitFor();
   await page.getByText(/27001 Audit/).waitFor();
   await page
     .getByLabel("Prüfumfang", { exact: true })
     .fill("Administratorkonten und MFA im Kundenportal");
+  await page.getByText("2 Fragen ausgewählt", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Sind Ausnahmen dokumentiert?").isVisible(), false);
+  await page.locator("summary").filter({hasText:"Authentisierung"}).click();
+  await page.getByLabel("Sind Ausnahmen dokumentiert?").uncheck();
   await page
-    .getByRole("button", { name: "Angebot senden", exact: true })
+    .getByRole("button", { name: "Fragebogen bereitstellen", exact: true })
     .click();
   await page
-    .getByRole("heading", { name: "Angebot gesendet", exact: true })
+    .getByRole("heading", { name: "Beim Kunden", exact: true })
     .waitFor();
-  assert.deepEqual(writes, [
+  assert.deepEqual(writes.filter(path => !path.endsWith("/questionnaire/options")),  [
     "/api/assessment/cases/" + id + "/claim",
-    "/api/assessment/offer/" + id,
+    "/api/assessment/cases/" + id + "/questionnaire/prepare",
   ]);
   await page
     .getByRole("navigation", { name: "Fallbereiche" })

@@ -18,6 +18,8 @@ export type Task = {
   id: string;
   criterion_id: string;
   status: string;
+  answer?: string;
+  note?: string;
   sub_answers?: Record<string, Answer>;
 };
 export type Question = {
@@ -30,10 +32,17 @@ export type Question = {
 export type Criterion = {
   id: string;
   title: string;
+  must_effectiveness?: boolean;
   subquestions?: Question[];
 };
 export type WorkItem = {
   id: string;
+  type?: string;
+  customer_note?: string;
+  question_text?: string;
+  evidence_ids?: string[];
+  requires_attachment?: boolean;
+  scope_version?: number;
   criterion_id: string;
   question_id?: string;
   title: string;
@@ -74,6 +83,8 @@ export type CaseRecord = {
   revision: number;
   scope_review_status?: string;
   order_deadline?: string | null;
+  questionnaire_prepared?: boolean;
+  scope_publish_on_confirm?: { question_ids?: string[] } | null;
   scope_sent_message?: string | null;
   questionnaire_publication?: { scope_version: number } | null;
   scope_version?: number;
@@ -87,8 +98,27 @@ export type CaseRecord = {
     name: string;
     status?: string;
     question_ids?: string[];
+    criterion_ids?: string[];
+    extracted_text?: string;
+    extraction_limits?: string;
     has_original?: boolean;
   }[];
+  reviews?: Record<string, CriterionReview>;
+  question_reviews?: Record<string, QuestionReview>;
+  case_ai_available?: boolean;
+  question_source_approvals?: Record<string, { id: string; scope_version: number; revoked_at?: string; reference: string }>;
+  ai_source_releases?: { id: string; criterion_id: string; evidence_id: string; excerpt: string; scope_version: number; revoked_at?: string }[];
+  agent_runs?: {
+    question_review?: boolean; question_id?: string; run_id: string; approval_id?: string; at: string;
+    claims?: { source_id: string; statement: string; quote: string }[]; recommendation?: string;
+    review_plan?: string; missing_information?: string; source_ids?: string[];
+  }[];
+  question_review_drafts?: Record<string, QuestionReview>;
+  ai_evaluations?: Record<string, {
+    stale: boolean; scope_version: number; run_id: string; missing_training_refs?: string[];
+    questions: { id: string; observation: string; gap?: string; citations: { key: string; ref: string; chunk_id?: number }[] }[];
+  }>;
+  fact_feedback?: { message?: string; confirmed?: boolean; corrections?: { title: string; proposed: string }[] }[];
   assessment_reference?: string;
   customer_input_editable?: boolean;
   customer_scope_input?: { fields: Record<string, string> };
@@ -99,6 +129,7 @@ export type CaseRecord = {
       title: string;
       finding: string;
       rationale: string;
+      fulfillment?: string;
     }[];
   } | null;
   work_items?: WorkItem[];
@@ -119,6 +150,20 @@ export type CaseRecord = {
     } | null;
   };
 };
+export type CriterionReview = {
+  finding: string; fulfillment: string; rationale: string; state: string;
+  needs_review?: boolean; scope_version: number;
+};
+export type QuestionReview = {
+  assessor?: string; at?: string;
+  question_source?: { run_id: string; indices: number[]; items: { source_id: string; label: string; quote: string }[] } | null;
+  confirmed_citations?: { run_id: string; items: { key: string; ref: string }[] } | null;
+  fulfillment: string; finding: string; rationale: string; recommendation?: string; measure_minimum?: string;
+  method?: string; check_object?: string; sample?: string; check_reference?: string;
+  check_result?: string; check_limits?: string; effectiveness?: string; strength?: string;
+  source?: { id: number; label: string } | null; scope_version: number; needs_review?: boolean;
+};
+export type QuestionRun = NonNullable<CaseRecord["agent_runs"]>[number];
 export type CaseResult = {
   case: CaseRecord;
   viewer: { id: string; case_role: string };

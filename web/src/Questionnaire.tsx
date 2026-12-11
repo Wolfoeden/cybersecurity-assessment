@@ -29,11 +29,12 @@ export interface QuestionnaireConsent {
   accept: () => Promise<void>;
 }
 export function Questionnaire({
-  c,
+  startAtQuestion = false, c,
   update,
   persistence,
   consent,
 }: {
+  startAtQuestion?: boolean;
   c: CaseView;
   update: (v: CaseView) => void;
   persistence?: QuestionnairePersistence;
@@ -42,7 +43,7 @@ export function Questionnaire({
   const questions = c.profile.questions;
   const firstOpen = questions.findIndex((q) => !c.answers[q.id]?.choice);
   const [index, pos] = useState(Math.max(firstOpen, 0)),
-    [page, show] = useState<Page>("welcome");
+    [page, show] = useState<Page>(startAtQuestion && !consent ? "question" : "welcome");
   const [draft, setDraft] = useState<Answer>(
     c.answers[questions[index].id] || emptyAnswer(),
   );

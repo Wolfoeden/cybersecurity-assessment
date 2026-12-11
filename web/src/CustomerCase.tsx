@@ -83,16 +83,18 @@ function openWork(c: CaseRecord) {
 function stepOf(c: CaseRecord): Step {
   const s = c.process?.step;
   if (s === "gestoppt") return "stopped";
+  if (c.questionnaire_prepared && c.scope_review_status === "zur_kundenpruefung") return "scope";
   if (s === "beteiligte") return "participants";
   if (c.scope_review_status === "zur_kundenpruefung") return "scope";
-  if ((c.tasks ?? []).some(editableTask)) return "questions";
   if (openWork(c).length) return "work";
+  if ((c.tasks ?? []).some(editableTask)) return "questions";
   if (s === "faktenpruefung" && c.draft) return "facts";
   if (c.reports?.length) return "report";
   if (c.customer_input_editable) return "input";
   return "waiting";
 }
 function phaseOf(c: CaseRecord, step: Step) {
+  if (step === "input") return 0;
   if (step === "scope") return 1;
   switch (c.process?.step) {
     case "auftrag_eingegangen":
@@ -117,14 +119,12 @@ function banner(step: Step, c: CaseRecord) {
   });
   if (step === "participants")
     return yours("Ansprechperson für die Prüfung benennen");
-  if (step === "scope") return yours("Angebot mit Prüfumfang annehmen");
+  if (step === "input") return { mine: false, label: "Beim Prüfteam", text: "Ihr Prüfer bereitet den Fragebogen vor" };
+  if (step === "scope") return yours(c.questionnaire_prepared ? "Angaben bestätigen und Fragebogen starten" : "Angebot mit Prüfumfang annehmen");
   if (step === "work") {
-    const n = openWork(c).length;
-    return yours(
-      n === 1
-        ? "Eine Rückfrage des Prüfteams beantworten"
-        : n + " Rückfragen des Prüfteams beantworten",
-    );
+    const items = openWork(c);
+    if (items.length > 1) return yours(items.length + " Anfragen des Prüfteams bearbeiten");
+    return yours(items[0].type === "evidence_request" ? "Angeforderten Nachweis einreichen" : "Rückfrage des Prüfteams beantworten");
   }
   if (step === "facts")
     return yours("Feststellungen auf sachliche Richtigkeit prüfen");
@@ -170,6 +170,7 @@ export function CustomerCase({
     [error, fail] = useState(""),
     [notice, inform] = useState(""),
     [asking, ask] = useState(false);
+  const [startedCase, startQuestions] = useState("");
   const c = result.case;
   const acked = Boolean(c.pilot_ack?.[result.viewer.id]);
   const step = stepOf(c);
@@ -177,11 +178,20 @@ export function CustomerCase({
   const [fee, setFee] = useFee(endpoint, c.id);
   const send: Send = async (suffix, body = {}) => {
     const cur = latest.current.case;
-    const next = await api<CaseResult>(
-      endpoint("/cases/" + cur.id + suffix),
-      "POST",
-      withRevision(body, cur.revision),
-    );
+    let next: CaseResult;
+    try {
+      next = await api<CaseResult>(endpoint("/cases/" + cur.id + suffix), "POST", withRevision(body, cur.revision));
+    } catch (e) {
+      if ((e as { status?: number }).status === 409) {
+        const fresh = await api<CaseResult>(endpoint("/cases/" + cur.id));
+        if (fresh.case.revision > latest.current.case.revision) {
+          latest.current = fresh;
+          setResult(fresh);
+          throw new Error("Der Fall wurde zwischenzeitlich bearbeitet. Bitte prüfen Sie den aktuellen Stand und wiederholen Sie Ihre Aktion.");
+        }
+      }
+      throw e;
+    }
     latest.current = next;
     setResult(next);
     return next;
@@ -228,6 +238,7 @@ export function CustomerCase({
       <CustomerQuestionnaire
         key={c.id}
         result={result}
+        startAtQuestion={startedCase === c.id && acked}
         latest={() => latest.current}
         send={send}
         acked={acked}
@@ -331,14 +342,16 @@ export function CustomerCase({
           ) : step === "facts" ? (
             <Facts c={c} />
           ) : step === "input" ? (
-            <Input
+            <section className="card sheet stage"><h2>Ihre Anfrage ist eingegangen</h2>
+              <p>Ihr Prüfer hat Ihre Angaben. Sobald der Fragebogen bereitsteht, können Sie hier beginnen.</p>
+              <details><summary>Angaben ansehen oder ergänzen</summary><Input
               c={c}
               acked={acked}
               busy={busy}
               act={act}
               send={send}
               ack={ack}
-            />
+            /></details></section>
           ) : (
             <Waiting c={c} step={step} phase={phase} text={next.text} />
           )}
@@ -350,11 +363,15 @@ export function CustomerCase({
                 busy={busy}
                 senior={senior}
                 fee={fee}
-                confirm={() =>
+                confirm={(contact) =>
                   act(async () => {
                     await ack();
+                    if (contact && latest.current.case.process?.step === "beteiligte") {
+                      await send("/process/name-participants", { participants: [contact], contact_format: "split" });
+                    }
+                    if (c.questionnaire_prepared) startQuestions(c.id);
                     await send("/scope/confirm-customer");
-                  }, "Angebot angenommen.")
+                  }, c.questionnaire_prepared ? "Angaben bestätigt." : "Angebot angenommen.")
                 }
               />
             ) : step === "facts" ? (
@@ -363,6 +380,7 @@ export function CustomerCase({
               <WorkEvidence
                 key={openWork(c)[0].id}
                 w={openWork(c)[0]}
+                files={(c.evidence ?? []).filter(e => openWork(c)[0].evidence_ids?.includes(e.id)).map(e => e.name)}
                 busy={busy}
                 act={act}
                 send={send}
@@ -424,6 +442,42 @@ function Consent({
   );
 }
 
+function ContactFields({ s }: { s: Participant }) {
+  return (
+        <div className="grid2">
+          <label>
+            Name
+            <input name="name" required maxLength={120} defaultValue={s.name} />
+          </label>
+          <label>
+            Aufgabe im Unternehmen
+            <input name="role" required maxLength={120} defaultValue={s.role} />
+          </label>
+          <label>
+            E-Mail
+            <input
+              name="email"
+              type="email"
+              required
+              maxLength={160}
+              defaultValue={s.email}
+            />
+          </label>
+          <label>
+            Telefonnummer
+            <input
+              name="phone"
+              type="tel"
+              required
+              minLength={5}
+              maxLength={40}
+              defaultValue={s.phone}
+            />
+          </label>
+        </div>
+  );
+}
+
 function Participants({
   c,
   busy,
@@ -457,37 +511,7 @@ function Participants({
           );
         }}
       >
-        <div className="grid2">
-          <label>
-            Name
-            <input name="name" required maxLength={120} defaultValue={s.name} />
-          </label>
-          <label>
-            Aufgabe im Unternehmen
-            <input name="role" required maxLength={120} defaultValue={s.role} />
-          </label>
-          <label>
-            E-Mail
-            <input
-              name="email"
-              type="email"
-              required
-              maxLength={160}
-              defaultValue={s.email}
-            />
-          </label>
-          <label>
-            Telefonnummer
-            <input
-              name="phone"
-              type="tel"
-              required
-              minLength={5}
-              maxLength={40}
-              defaultValue={s.phone}
-            />
-          </label>
-        </div>
+        <ContactFields s={s} />
         <div className="actions">
           <button className="btn p" disabled={busy}>
             Ansprechperson bestätigen <ArrowRight />
@@ -558,14 +582,14 @@ function ScopeConfirm({
   busy: boolean;
   senior: string;
   fee: Fee | null;
-  confirm: () => void;
+  confirm: (contact?: Record<string, FormDataEntryValue>) => void;
 }) {
   const [ok, setOk] = useState(false),
     [consent, setConsent] = useState(acked);
   return (
     <>
       <div className="sech">
-        <h2>Angebot</h2>
+        <h2>{c.questionnaire_prepared ? "Ihre Angaben bestätigen" : "Angebot"}</h2>
         <span className="lbl">von {senior || "Ihrem Prüfer"}</span>
       </div>
       {c.scope_sent_message && <p className="prose">{c.scope_sent_message}</p>}
@@ -581,6 +605,12 @@ function ScopeConfirm({
           </p>
         </>
       )}
+      <form className="form" onSubmit={event => {
+        event.preventDefault();
+        confirm(c.process?.step === "beteiligte" ? Object.fromEntries(new FormData(event.currentTarget)) : undefined);
+      }}>
+      {c.process?.step === "beteiligte" && <fieldset><legend>Ansprechperson</legend>
+        <ContactFields s={c.participant_suggestions?.[0] ?? {}} /></fieldset>}
       <div className="checks">
         {!acked && <Consent checked={consent} set={setConsent} />}
         <label className="check">
@@ -590,7 +620,7 @@ function ScopeConfirm({
             onChange={(e) => setOk(e.target.checked)}
           />
           <span>
-            <strong>Umfang und Ausschlüsse gelesen</strong>
+            <strong>{c.questionnaire_prepared ? "Meine Angaben und die beschriebenen Grenzen stimmen" : "Umfang und Ausschlüsse gelesen"}</strong>
             <small>
               {c.scope_version
                 ? "Fassung " + c.scope_version
@@ -601,17 +631,17 @@ function ScopeConfirm({
       </div>
       <button
         className="btn p big"
-        disabled={busy || !ok || !consent}
-        onClick={confirm}
+        disabled={busy || !ok || !consent || (c.questionnaire_prepared && !fee)}
+        type="submit"
       >
-        Angebot annehmen <ArrowRight />
-      </button>
-      <p className="lbl note">Danach beantworten Sie die Fragen.</p>
+        {c.questionnaire_prepared ? "Angaben bestätigen und starten" : "Angebot annehmen"} <ArrowRight />
+      </button></form>
+      <p className="lbl note">{c.questionnaire_prepared && !fee ? "Honorar wird geladen …" : "Danach beantworten Sie die Fragen."}</p>
     </>
   );
 }
 
-function useFee(endpoint: (path: string) => string, id: string) {
+export function useFee(endpoint: (path: string) => string, id: string) {
   const [fee, setFee] = useState<Fee | null>(null);
   useEffect(() => {
     let active = true;
@@ -622,7 +652,7 @@ function useFee(endpoint: (path: string) => string, id: string) {
     void read();
     // A sent transfer is checked on Preprod until it is in a block.
     const timer = setInterval(() => {
-      if (fee?.state === "pending") void read();
+      if (!fee || fee.state === "pending") void read();
     }, 7000);
     return () => {
       active = false;
@@ -712,14 +742,14 @@ function Input({
       >
         <label>
           Unternehmen
-          <input name="client" defaultValue={f.client} maxLength={160} />
+          <input name="client" defaultValue={f.client ?? c.client} maxLength={160} />
         </label>
         <label>
           Was soll die Prüfung klären?
           <textarea
             name="objective"
             rows={4}
-            defaultValue={f.objective}
+            defaultValue={f.objective ?? c.objective}
             maxLength={4000}
           />
         </label>
@@ -759,14 +789,15 @@ function WorkStep({
   return (
     <section className="card sheet stage">
       <div className="pillrow">
-        <span className="chip mute">Rückfrage 1 von {items.length}</span>
+        <span className="chip mute">Anfrage 1 von {items.length}</span>
         <span className="chip mute mono">
           {w.question_id || w.criterion_id}
         </span>
       </div>
       <h1 className="question">{w.title}</h1>
+      {w.question_text && <p><strong>Zur Frage</strong><br />{w.question_text}</p>}
       {w.description && <p className="prose">{w.description}</p>}
-      {w.assessor_reply && (
+      {w.assessor_reply && w.assessor_reply !== "Zur Bearbeitung veröffentlicht" && (
         <div className="quote">
           <span className="lbl">Prüfteam</span>
           <p className="prose">{w.assessor_reply}</p>
@@ -785,7 +816,7 @@ function WorkStep({
       <div className="actions">
         <button
           className="btn p"
-          disabled={busy || note.trim().length < 2}
+          disabled={busy || note.trim().length < 2 || (w.requires_attachment && !w.evidence_ids?.length)}
           onClick={() =>
             void act(
               () =>
@@ -805,11 +836,13 @@ function WorkStep({
 
 function WorkEvidence({
   w,
+  files,
   busy,
   act,
   send,
 }: {
   w: WorkItem;
+  files: string[];
   busy: boolean;
   act: Act;
   send: Send;
@@ -819,7 +852,7 @@ function WorkEvidence({
     <>
       <div className="split">
         <h2>Nachweis</h2>
-        <span className="chip mute">{file ? "Angefügt" : "Optional"}</span>
+        <span className="chip mute">{files.length || file ? "Angefügt" : w.requires_attachment ? "Erforderlich" : "Optional"}</span>
       </div>
       {w.expected_evidence && (
         <div className="example">
@@ -860,6 +893,7 @@ function WorkEvidence({
           }}
         />
       </label>
+      {files.map((name, i) => <p key={i}>{name}</p>)}
     </>
   );
 }
@@ -877,7 +911,8 @@ function Facts({ c }: { c: CaseRecord }) {
           <div className="finding" key={f.criterion_id}>
             <span className="lbl mono">{f.criterion_id}</span>
             <h3>{f.title}</h3>
-            <p className="prose">{f.finding || f.rationale}</p>
+              {f.finding && <p className="prose">{f.finding}</p>}
+              {f.rationale && <p className="prose">{f.rationale}</p>}
           </div>
         ))}
       </div>
@@ -1223,13 +1258,14 @@ function rating(v: string) {
 }
 
 function CustomerQuestionnaire({
-  result,
+  startAtQuestion, result,
   latest,
   send,
   acked,
   done,
 }: {
   result: CaseResult;
+  startAtQuestion: boolean;
   latest: () => CaseResult;
   send: Send;
   acked: boolean;
@@ -1328,6 +1364,7 @@ function CustomerQuestionnaire({
     );
   return (
     <Questionnaire
+      startAtQuestion={startAtQuestion}
       c={c}
       update={() => {}}
       consent={

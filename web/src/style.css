@@ -1219,3 +1219,10 @@ main:has(.entry) {
     gap: 4px;
   }
 }
+.review-row { border-top: 1px solid var(--line, #83968a); }
+.review-toggle { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; padding: 1rem 0; background: transparent; color: inherit; border: 0; text-align: left; font: inherit; cursor: pointer; }
+.review-toggle small, .review-toggle strong { display: block; }
+.review-toggle small { margin-bottom: .3rem; }
+.assessment-question { padding-bottom: 1.5rem; overflow-wrap: anywhere; }
+.assessment-question section + section { border-top: 1px solid var(--line, #83968a); padding-top: 1rem; }
+.assessment-question .prose { white-space: pre-wrap; }
