@@ -7,8 +7,8 @@ import { entryRoutes } from "./entry.ts";
 import {
   beginSession,
   pinSession,
-  selectedSession,
-  tabCookie,
+  sessionHash,
+  migrateTabs,
 } from "./session.ts";
 import { randomUUID } from "node:crypto";
 import { profile } from "../shared/model.ts";
@@ -54,7 +54,7 @@ const review = z.object({
 });
 type Actor = Identity & { tenant: string };
 export async function appFor(db: DB, secure = false) {
-  const app = Fastify({ bodyLimit: 80000 });
+  const app = Fastify({ bodyLimit: 80000, http: { maxHeaderSize: 32768 } });
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
   const dummy = await passwordHash(randomBytes(24).toString("hex"));
@@ -88,12 +88,16 @@ export async function appFor(db: DB, secure = false) {
             : e.message,
     });
   });
+  app.addHook("onRequest", async (req, reply) => {
+    if (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/api/"))
+      await migrateTabs(db, req, reply, secure);
+  });
   entryRoutes(app, db, secure);
   existingCaseRoutes(app, db, secure);
-  async function actor(req: FastifyRequest) {
+  async function actor(req: FastifyRequest, hash?: string) {
     const [user] = await db.rows<Actor>(
       `SELECT u.id,u.tenant,u.role,u.name,(s.case_session IS NOT NULL) AS "existingCases" FROM portal_sessions s JOIN portal_users u ON u.id=s.user_id WHERE s.token=$1 AND s.expires>now()`,
-      [sha(selectedSession(req))],
+      [hash ?? await sessionHash(db, req, secure)],
     );
     if (!user || (usesExistingCases() && !user.existingCases))
       stop(401, "Bitte erneut anmelden.");
@@ -155,12 +159,9 @@ export async function appFor(db: DB, secure = false) {
     },
   );
   app.post("/api/logout", async (req, reply) => {
-    await db.rows("DELETE FROM portal_sessions WHERE token=$1", [
-      sha(selectedSession(req)),
-    ]);
-    const name = tabCookie(req.headers["x-portal-tab"]);
-    if (name) reply.clearCookie(name, { path: "/" });
-    if (selectedSession(req) === req.cookies.session) {
+    const hash = await sessionHash(db, req, secure);
+    await db.rows("DELETE FROM portal_sessions WHERE token=$1", [hash]);
+    if (req.cookies.session && hash === sha(req.cookies.session)) {
       reply.clearCookie("session", { path: "/" });
       const cookie = xportalCookieName();
       if (cookie)
@@ -172,13 +173,9 @@ export async function appFor(db: DB, secure = false) {
     return { ok: true };
   });
   app.get("/api/me", async (req, reply) => {
-    const u = await actor(req);
-    pinSession(
-      reply,
-      req.headers["x-portal-tab"],
-      selectedSession(req),
-      secure,
-    );
+    const hash = await sessionHash(db, req, secure);
+    const u = await actor(req, hash);
+    await pinSession(db, reply, hash, secure);
     return {
       id: u.id,
       name: u.name,

@@ -181,6 +181,35 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
       ).statusCode,
       404,
     );
+    // Two login links arrive in reverse order in the same browser.
+    const pioneerSubject = subject;
+    const setup = await app.inject({ url: "/api/auth/methods" });
+    const shared = { portal_device: setup.cookies[0].value };
+    const tabs = [randomUUID(), randomUUID()];
+    const identities = ["a@example.test", "b@example.test"];
+    const flows = await Promise.all(tabs.map((tab, i) => app.inject({
+      method: "POST", url: "/api/auth/start", cookies: { ...shared },
+      payload: { provider: "email", email: identities[i], journey: "customer", caseId: null, tab },
+    })));
+    assert.equal(flows[0].cookies[0].value, flows[1].cookies[0].value);
+    let latest = "";
+    for (const i of [1, 0]) {
+      email = identities[i];
+      subject = randomUUID();
+      const callback = await app.inject({
+        url: "/auth/callback?token_hash=test-hash&type=email",
+        cookies: { ...shared, portal_login: flows[i].cookies[0].value },
+      });
+      latest = callback.cookies.find(c => c.name === "session")!.value;
+    }
+    for (const [i, tab] of tabs.entries()) {
+      const current = await app.inject({
+        url: "/api/me", cookies: { ...shared, session: latest }, headers: { "x-portal-tab": tab },
+      });
+      assert.equal(current.json().name, identities[i]);
+    }
+    email = "pionier@example.test";
+    subject = pioneerSubject;
     process.env.PORTAL_CASE_BACKEND = "http://127.0.0.1:" + port;
     process.env.PORTAL_CASE_SESSION_KEY = "ab".repeat(32);
     const integrated = await appFor(db);
