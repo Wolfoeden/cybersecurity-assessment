@@ -37,18 +37,12 @@ export async function signAndSend(
   const p = await plan(await w.getChangeAddress());
   const signed =
     p.signed ?? (await witness(p.hash, await w.signTx(p.unsigned, true))).signed;
-  try {
-    await w.submitTx(signed);
-  } catch (e) {
-    // A transaction sent before is already known to the network.
-    if (!/already|known|submitted|BadInputs/i.test(message(e))) throw e;
-  }
+  const submitted = await w.submitTx(signed).catch(() => {
+    throw Error("Die Wallet hat die Übermittlung nicht bestätigt. Bitte prüfen Sie zuerst den Transaktionsstatus, bevor Sie erneut signieren.");
+  });
+  if (submitted.toLowerCase() !== p.hash.toLowerCase())
+    throw Error("Die Wallet hat eine andere Transaktion gemeldet. Bitte den Status prüfen.");
   return p.hash;
-}
-function message(e: unknown) {
-  if (e instanceof Error) return e.message;
-  const info = (e as { info?: string })?.info;
-  return typeof info === "string" ? info : String(e);
 }
 
 export function WalletPick({

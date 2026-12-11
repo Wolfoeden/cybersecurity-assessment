@@ -5,7 +5,7 @@ import { planAnchor } from "../../off-chain/dist/index.js";
 import type { DB } from "./db.ts";
 import { caseIdSchema, feeConfig, feePaid, fresh, RETRY } from "./fee.ts";
 import { reportPdf, type ReleasedReport } from "./report-pdf.ts";
-import { addWitness, onChain, preprodAddress, problem } from "./wallet.ts";
+import { addWitness, expiredUnconfirmed, onChain, preprodAddress, problem } from "./wallet.ts";
 
 /** A call to the XPORTAL case API with the signed-in user's session. GET without body. */
 export type CaseApi = <T = Record<string, any>>(
@@ -141,7 +141,8 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
         "UPDATE portal_report SET anchored=now() WHERE case_id=$1 AND hash=$2 RETURNING *",
         [id, row.hash],
       );
-    const sent = row.anchored || (row.signed && fresh(row.signed_at));
+    const sent = row.anchored || (row.signed && (fresh(row.signed_at) ||
+      !await expiredUnconfirmed(row.unsigned!, row.hash!).catch(() => false)));
     return {
       report: {
         id: row.report_id,
@@ -170,6 +171,8 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     )
       throw problem("Es gibt noch keinen freigegebenen Bericht.");
     const prior = await stored(c.id);
+    if (prior?.signed && prior.report_id !== report.id)
+      throw problem("Der signierte Bericht gehört zu einer anderen Version.");
     if (!prior || (prior.report_id !== report.id && !prior.signed)) {
       const pdf = await reportPdf(c.id, report);
       const fingerprint = createHash("sha256").update(pdf).digest("hex");
@@ -188,8 +191,11 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     const c = await senior(req);
     const row = await stored(c.id);
     if (!row) throw problem("Bitte zuerst den Bericht freigeben.");
+    if (row.report_id !== c.reports?.at(-1)?.id)
+      throw problem("Die Berichtsversion wurde geändert. Bitte neu laden.");
     if (row.anchored) throw problem("Der Fingerprint ist bereits verankert.");
-    if (row.signed && fresh(row.signed_at))
+    if (row.signed && (fresh(row.signed_at) ||
+        !await expiredUnconfirmed(row.unsigned!, row.hash!)))
       return { hash: row.hash, unsigned: row.unsigned, signed: row.signed };
     const { address } = z.object({ address: z.string().min(10).max(300) }).parse(req.body);
     const signer = preprodAddress(address);
@@ -197,7 +203,7 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     let built: { tx: string; txHash: string };
     try {
       built = await planAnchor(signer.address, [
-        "XPORTAL Prüfbericht " + c.id + " " + row.report_id,
+        "XPORTAL PDF SHA-256",
         row.fingerprint,
       ]);
     } catch (e) {
@@ -206,9 +212,9 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     }
     const [saved] = await db.rows<Stored>(
       `UPDATE portal_report SET signer=$2,hash=$3,unsigned=$4,signed=NULL,signed_at=NULL
-       WHERE case_id=$1 AND anchored IS NULL
-         AND (signed IS NULL OR signed_at < now() - interval '${RETRY}') RETURNING *`,
-      [c.id, signer.address, built.txHash, built.tx],
+       WHERE case_id=$1 AND anchored IS NULL AND report_id=$5 AND fingerprint=$6
+         AND (signed IS NULL OR (hash=$7 AND signed_at < now() - interval '${RETRY}')) RETURNING *`,
+      [c.id, signer.address, built.txHash, built.tx, row.report_id, row.fingerprint, row.hash],
     );
     if (!saved) throw problem("Die Verankerung läuft bereits. Bitte neu laden.");
     return { hash: saved.hash, unsigned: saved.unsigned, signed: null };
@@ -223,7 +229,7 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
       })
       .parse(req.body);
     const row = await stored(c.id);
-    if (!row || row.hash !== hash || !row.unsigned || !row.signer)
+    if (!row || row.report_id !== c.reports?.at(-1)?.id || row.hash !== hash || !row.unsigned || !row.signer)
       throw problem("Der Entwurf ist nicht mehr aktuell. Bitte neu laden.");
     if (row.signed) return { hash, signed: row.signed };
     const signed = addWitness(row.unsigned, witness, preprodAddress(row.signer)!.key);
@@ -238,8 +244,9 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
   // Nach dem Signieren: Bericht an den Kunden übermitteln.
   app.post("/api/assessment/release/:id/deliver", async (req) => {
     const c = await senior(req);
-    const row = await stored(c.id);
-    if (!row?.signed) throw problem("Bitte zuerst den Fingerprint verankern.");
+    const { report } = await anchorView(c.id);
+    if (report?.state !== "anchored" || !report.hash || report.id !== c.reports?.at(-1)?.id)
+      throw problem("Cardano muss den Fingerprint der aktuellen PDF zuerst bestätigen.");
     if (c.process.step === "freigegeben") return gated(req, c, "process/deliver-report", {});
     return read(req, c.id);
   });
@@ -259,6 +266,7 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     if (r.viewer.case_role === "customer") {
       if (!["bericht_uebermittelt", "abgeschlossen"].includes(r.case.process.step))
         throw problem("Der Bericht ist noch nicht übermittelt.", 404);
+      if (!row.anchored) throw problem("Die Bestätigung des PDF-Fingerprints steht noch aus.");
       if (feeConfig().enabled && !(await feePaid(db, id)))
         throw problem("Bitte zuerst das Honorar überweisen.", 402);
     }

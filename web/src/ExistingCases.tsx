@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, UserRound } from "lucide-react";
 import { api, message } from "./api";
@@ -20,6 +21,15 @@ const selectedCase = () => {
   const id = new URLSearchParams(location.search).get("fall");
   return id && /^3PA-\d{4}-\d{3,6}$/.test(id) ? id : "";
 };
+
+function ReturnToList({ onClick, customer = false }: { onClick: () => void; customer?: boolean }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById("case-navigation")), []);
+  const button = <button className="btn q" onClick={onClick}>
+    <ArrowLeft size={16} /> {customer ? "Alle Aufträge" : "Alle Fälle"}
+  </button>;
+  return slot ? createPortal(button, slot) : button;
+}
 
 export function ExistingCases() {
   const [memberships, setMemberships] = useState<Membership[]>([]);
@@ -161,12 +171,12 @@ export function ExistingCases() {
     return (
       <>
         {error && <p role="alert">{error}</p>}
+        <ReturnToList customer onClick={showList} />
         <CustomerCase
           key={result.case.id}
           result={result}
           endpoint={endpoint}
           setResult={open}
-          showList={showList}
         />
       </>
     );
@@ -177,9 +187,7 @@ export function ExistingCases() {
   )
     return (
       <>
-        <button className="btn q" onClick={() => go("")}>
-          <ArrowLeft size={16} /> Alle Fälle
-        </button>
+        <ReturnToList onClick={() => go("")} />
         <AssessorCase
           key={result.case.id}
           result={result}
@@ -207,6 +215,7 @@ export function ExistingCases() {
     return (
       <>
         {error && <p role="alert">{error}</p>}
+        <ReturnToList customer onClick={showList} />
         <CustomerCases
           rows={rows ?? []}
           busy={busy}
@@ -288,9 +297,7 @@ export function ExistingCases() {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {selected && (
-        <button className="btn q" onClick={() => go("")}>
-          <ArrowLeft size={16} /> Alle Fälle
-        </button>
+        <ReturnToList onClick={() => go("")} />
       )}
       {senior && !selected && queue.length > 0 && (
         <section className="card sheet">
