@@ -14,12 +14,17 @@ try {
   let revision = 6;
   const questionReviews: Record<string, object> = {};
   const decisions: string[] = [];
+  let releaseView=false,releaseWrites=0;
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const input = route.request().postDataJSON();
     if (path === "/api/me") return route.fulfill({ json: { existingCases: true, id: "senior", role: "senior" } });
     if (path.endsWith("/methods")) return route.fulfill({ json: { existingCases: true } });
     if (path.endsWith("/memberships")) return route.fulfill({ json: [{ tenant_id: "tenant_test", role: "senior_assessor" }] });
+    if(path.includes("/release/")){
+      if(route.request().method()!=="GET")releaseWrites++;
+      return route.fulfill({json:{report:null}});
+    }
     if (path.endsWith("/assistant/K-01")) {
       assert.equal(input.mode, "context");
       const n = input.question_id === first ? 1 : 2;
@@ -35,7 +40,8 @@ try {
       decisions.push(input.question_id);
       questionReviews[input.question_id] = { ...input.data, scope_version: 1 };
     }
-    return route.fulfill({ json: { viewer: { id: "senior", case_role: "senior" }, case: { id, revision, scope_version: 1, process: { step: "bewertung" },
+    return route.fulfill({ json: { viewer: { id: "senior", case_role: "senior" }, case: { id, revision, scope_version: 1, process: { step: releaseView?"senior_pruefung":"bewertung" },
+      ...(releaseView?{third_party:{intake:{"P0.10":"SOLO_DEV"},legal_form:"SOLE_PROPRIETOR",triage:{min_evidence_level:2}}}:{}),
       criteria: [criterion], question_reviews: questionReviews,
       ai_evaluations: { "K-01": { scope_version: 1, stale: false, run_id: "run-test", missing_training_refs: [second], questions: [
         { id: first, observation: "Freigabe im vorliegenden Protokoll dokumentiert.", citations: [{ key: "B1", ref: "Protokoll Abschnitt 2" }] },
@@ -60,12 +66,30 @@ try {
     await sheet.getByLabel("Ergebnis", { exact: true }).selectOption("nicht ausreichend beurteilbar");
     await sheet.getByLabel("Feststellung", { exact: true }).fill("Befund " + n);
     await sheet.getByLabel("Begründung", { exact: true }).fill("Weitere Unterlagen fehlen.");
-    await sheet.getByRole("button", { name: "Bewertung speichern" }).click();
+    await page.locator(".desk-actions").getByRole("button", { name: "Bewertung speichern" }).click();
     await sheet.getByText("Bewertung gespeichert.", { exact: true }).waitFor();
   }
   await page.getByRole("button", { name: "Zum Bericht" }).click();
   await page.getByRole("button", { name: "Berichtsentwurf erstellen" }).waitFor();
   assert.deepEqual(decisions, [first, second]);
+  releaseView=true;
+  await page.reload();
+  await page.getByRole("button",{name:"Bericht",exact:true}).click();
+  const action=page.locator(".desk-actions").getByRole("button",{name:"Bericht freigeben"});
+  await action.waitFor();
+  const box=await action.boundingBox();
+  const tabs=await page.locator(".desk-tabs").boundingBox();
+  assert.ok(box&&tabs&&box.x>=tabs.x+tabs.width&&Math.abs(box.y-tabs.y)<12);
+  assert.equal(await page.locator("dialog").count(),0);
+  await action.click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByText(/Keine Cardano-Wallet/).waitFor();
+  assert.equal(await dialog.getByRole("button",{name:"Freigeben und signieren"}).isDisabled(),true);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  await page.setViewportSize({width:320,height:780});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  assert.equal(releaseWrites,0);
   console.log("Zwei Einzelbewertungen mit getrennten Nachweisen und Fundstellen bis zum Bericht.");
 } finally {
   await browser.close();

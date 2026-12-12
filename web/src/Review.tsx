@@ -1,3 +1,5 @@
+import { catalog } from "./catalog";
+import { t } from "./locale";
 import React, { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { ratings, type CaseView, type Review } from "../shared/model";
@@ -34,37 +36,37 @@ export function ReviewPanel({
         }
       }}
     >
-      <span className="eyebrow">Prüfung · Sie sind dran</span>
-      <h1>Antworten bewerten</h1>
+      <span className="eyebrow">{t("Prüfung · Sie sind dran", "Review · Your turn")}</span>
+      <h1>{t("Antworten bewerten", "Review answers")}</h1>
       {c.profile.questions.map((q) => (
         <section className="sec" key={q.id}>
-          <h2>{q.title}</h2>
+          <h2>{catalog(q.title)}</h2>
           <p>
-            {c.answers[q.id].choice} · {c.answers[q.id].note}
+            {catalog(c.answers[q.id].choice)} · {c.answers[q.id].note}
           </p>
           <details open>
-            <summary>Nachweis und Prüfkriterium</summary>
-            <p>{c.answers[q.id].evidence?.name || "Kein Nachweis angefügt."}</p>
+            <summary>{t("Nachweis und Prüfkriterium", "Evidence and assessment criterion")}</summary>
+            <p>{c.answers[q.id].evidence?.name || t("Kein Nachweis angefügt.", "No evidence attached.")}</p>
             <pre>{c.answers[q.id].evidence?.text}</pre>
             <p>
-              {q.guidance} <small>{q.source}</small>
+              {catalog(q.guidance)} <small>{catalog(q.source)}</small>
             </p>
           </details>
           <label>
-            Bewertung · {q.topic}
+            {t("Bewertung ·", "Review ·")} {catalog(q.topic)}
             <select
               required
               value={items[q.id]?.rating || ""}
               onChange={(e) => amend(q.id, "rating", e.target.value)}
             >
-              <option value="">Bitte wählen</option>
+              <option value="">{t("Bitte wählen", "Select")}</option>
               {ratings.map((v) => (
-                <option key={v}>{v}</option>
+                <option key={v} value={v}>{catalog(v)}</option>
               ))}
             </select>
           </label>
           <label>
-            Feststellung · {q.topic}
+            {t("Feststellung ·", "Finding ·")} {catalog(q.topic)}
             <textarea
               required
               maxLength={1500}
@@ -73,7 +75,7 @@ export function ReviewPanel({
             />
           </label>
           <label>
-            Empfehlung · {q.topic}
+            {t("Empfehlung ·", "Recommendation ·")} {catalog(q.topic)}
             <textarea
               required
               maxLength={1000}
@@ -85,7 +87,7 @@ export function ReviewPanel({
       ))}
       {error && <p role="alert">{error}</p>}
       <button disabled={busy} className="btn p">
-        Bericht verbindlich freigeben
+        {t("Bericht verbindlich freigeben", "Approve final report")}
         <ArrowRight />
       </button>
     </form>

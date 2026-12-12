@@ -1,0 +1,109 @@
+/* Keep the question form, documents and case list on the same visual scale. */
+.xp-assessment {
+  --bg:var(--xp-page); --panel:var(--xp-panel); --panel2:var(--xp-hover);
+  --line:var(--xp-edge); --line2:var(--xp-control); --muted:var(--xp-sub);
+  --ink:var(--xp-ink); --brand:var(--xp-action); --on-brand:var(--xp-on);
+  --brand-text:var(--xp-action); --brand-soft:var(--xp-tint); --shadow:var(--xp-shadow);
+}
+.xp-assessment main.xp-content{display:flex;flex-direction:column;gap:18px;margin-top:24px}
+.xp-assessment main.xp-content:has(>.xp-banner){margin-top:0}
+.xp-assessment #case-navigation:empty,.xp-assessment .assessment-select:empty{display:none}
+.xp-assessment #case-navigation:has(button){display:flex;align-items:center}
+.xp-assessment #case-navigation .btn{min-height:32px;padding:4px 0}
+.xp-assessment .xp-banner{padding-bottom:6px;min-height:124px}
+.xp-assessment .assessment-select:has(select){margin-top:20px;align-self:flex-end}
+.xp-assessment .assessment-select:has(select)+.xp-banner{padding-top:0;min-height:62px}
+.xp-assessment .card{border-radius:var(--xp-radius);box-shadow:var(--xp-shadow)}
+.xp-assessment .sheet{padding:clamp(18px,2.4vw,28px)}
+.xp-assessment .sheet .caselist{margin:0;gap:0}
+.xp-assessment .caselist li+li{border-top:1px solid var(--xp-line)}
+.xp-assessment .caserow{border:0;border-radius:10px;padding:17px 12px;text-align:left;overflow-wrap:anywhere;gap:14px}
+.xp-assessment .caserow:hover{background:var(--xp-hover)}
+.xp-assessment .caserow>span:first-child{margin-right:auto;gap:4px}
+.xp-assessment .caserow strong{font:600 17px/1.3 Geist,sans-serif;letter-spacing:-.025em}
+.xp-assessment .caserow small{font-size:14px;color:var(--xp-action)}
+.xp-assessment .caserow .chip{flex-shrink:0;max-width:38%;text-align:left;white-space:normal}
+.xp-assessment .caserow .mono{font-size:12px}
+.xp-assessment .xp-assessment-request form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.xp-assessment .xp-assessment-request label:has(textarea),.xp-assessment .xp-assessment-request .actions{grid-column:1/-1}
+.xp-assessment .xp-assessment-list{padding-block:10px}
+.xp-assessment .xp-assessment-list>p{padding:14px 0}
+.xp-assessment .btn{font-size:14px}
+.xp-assessment :is(input,textarea,select){border-radius:10px}
+.xp-assessment main :is(h1,h2,h3,p,label,button,summary,dd){overflow-wrap:anywhere}
+.xp-assessment main :is(.sheet,.columns,.card,.form,.pagehead)>*{min-width:0}
+.xp-assessment main:has(.entry){margin-top:32px}
+.xp-assessment .entry-role{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border:1px solid var(--line);border-radius:24px}
+.xp-assessment .entry-role button{border:0;border-radius:20px;min-height:40px;padding:4px;background:transparent;color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.xp-assessment .entry-role button[aria-pressed=true]{background:var(--brand);color:var(--on-brand)}
+@media (max-width:735px){
+  .xp-assessment .xp-assessment-request form{grid-template-columns:1fr}
+  .xp-assessment .caserow{padding:15px 0;gap:8px}
+  .xp-assessment .caserow strong{font-size:16px}
+  .xp-assessment .caserow .chip{display:none}
+  .xp-assessment .xp-banner{min-height:auto;flex-wrap:wrap}
+  .xp-assessment .xp-banner h1{width:100%}
+  .xp-assessment main.xp-content{gap:14px}
+}
+/* Invoice and receipt controls also fit in the report sidebar. */
+.xp-assessment .bill-inbox{padding:18px 22px}
+.bill-inbox summary,.bill h3,.bill-actions,.bill-search,.bill-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bill-inbox summary{cursor:pointer;font-weight:600;list-style:none}
+.bill-inbox summary::after{content:"";margin-left:auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;width:7px;height:7px;transform:rotate(45deg)}
+.bill-inbox[open] summary::after{transform:rotate(225deg)}
+.bill-inbox[open]>.bill,.bill-entry .form{margin-top:18px}
+.bill,.bill-entry{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;overflow-wrap:anywhere}
+.bill-row{justify-content:space-between;font-variant-numeric:tabular-nums}
+.bill-row strong,.bill-row span,.bill label,.bill button{min-width:0}
+.bill-entry{border-top:1px solid var(--line);padding-top:16px}
+.bill .bill-search{align-items:flex-end}
+.bill-search label{flex:1 1 210px}
+.bill .bill-search input,.bill .bill-fields input{width:100%;min-width:0}
+.bill .btn{white-space:normal;height:auto;min-height:42px}
+.bill-fields,.bill-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px}
+.bill-options button{display:flex;align-items:center;gap:10px;text-align:left;background:var(--panel);color:var(--ink);font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--line2);border-radius:14px;padding:14px}
+.bill-options button[aria-pressed=true]{background:var(--brand-soft);border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+.bill-options button:hover{border-color:var(--brand)}
+.bill small{display:block;color:var(--muted);font-size:13px;font-weight:450}
+.bill [role=alert]{color:var(--error,#b04338)}
+.xp-assessment .direct-order{display:grid;gap:18px}
+.direct-progress{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.direct-progress h2,.direct-progress p,.direct-facts dd,.direct-order .direct-open{margin:0}
+.direct-progress p,.direct-facts dt{color:var(--muted);font-size:14px;line-height:1.55}
+.direct-progress .btn{flex:none}
+.direct-order progress{appearance:none;display:block;width:100%;height:5px;border:none;border-radius:4px;overflow:hidden;background:var(--line);color:var(--brand)}
+.direct-order progress::-webkit-progress-bar{background:var(--line)}
+.direct-order progress::-webkit-progress-value{background:var(--brand)}
+.direct-order progress::-moz-progress-bar{background:var(--brand)}
+.direct-facts{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));margin:0}
+.direct-facts dd{font-weight:550;line-height:1.45}
+.direct-order details{padding-top:16px;border-top:1px solid var(--line)}
+.direct-order details dl{padding-top:16px}
+.direct-reasons{list-style:none;padding:0;margin:16px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px 24px}
+.direct-reasons li{display:flex;align-items:baseline;gap:12px;line-height:1.45}
+.direct-reasons strong{font-variant-numeric:tabular-nums;color:var(--brand)}
+.direct-reasons small{display:block;color:var(--muted);margin-top:3px}
+.direct-order summary,.direct-team summary{cursor:pointer;color:var(--brand-text);font-weight:600}
+.direct-team .card{border:none;box-shadow:none;padding-inline:0}
+.direct-open{color:var(--muted);font-size:14px}
+@media(max-width:500px){
+ .direct-progress .btn{width:100%;white-space:normal;height:auto;min-height:44px}
+ .direct-facts{gap:12px}
+}
+.legacy-evidence,.legacy-decision{display:contents}
+.xp-assessment .direct-review{display:grid;grid-template-columns:minmax(0,.94fr) minmax(0,1fr);align-items:start;gap:clamp(20px,3vw,44px);padding:0 0 24px;border:0}
+.xp-assessment .direct-review h3{margin:0 0 6px;font-size:15px;line-height:1.35;font-weight:650}
+.xp-assessment .direct-review .direct-evidence{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:20px;border-radius:14px;border:1px solid var(--line);background:var(--panel2)}
+.direct-evidence>section:first-of-type strong{display:block;color:var(--brand-text);font-size:17px;margin-bottom:8px}
+.direct-evidence .serafin-question{padding-block:8px}
+.direct-evidence summary{cursor:pointer}
+.direct-decision>form>label>textarea{min-height:84px}
+.xp-assessment .direct-decision>form>h3{font-size:19px;margin:0}
+.xp-assessment .direct-decision .btn{white-space:normal;height:auto;min-height:44px}
+.xp-assessment .direct-decision>form{gap:14px}
+.xp-assessment .review-row{scroll-margin:20px}
+.xp-assessment .btn[aria-current=page]{font-weight:620}
+@media(max-width:850px){
+ .xp-assessment .direct-review{grid-template-columns:minmax(0,1fr)}
+ .xp-assessment .direct-review .direct-evidence{padding:14px}
+}

@@ -1,0 +1,12 @@
+.rpt-overview { display:grid; gap:13px; overflow-wrap:anywhere; min-width:0; }
+.rpt-overview h3 { font-weight:590; line-height:1.45; }
+.rpt-overview h3:first-child { font-size:clamp(17px,2vw,21px); letter-spacing:-.02em; }
+.rpt-counts { margin:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr)); gap:8px; }
+.rpt-counts div { display:flex; flex-direction:column-reverse; justify-content:flex-end; padding:12px; background:var(--panel2); border-radius:11px; }
+.rpt-counts dt { font-size:13px; color:var(--muted); line-height:1.35; }
+.rpt-counts dd { margin:0; font-size:23px; font-weight:600; color:var(--ink); }
+.rpt-counts div:first-child { background:var(--brand-soft); }
+.rpt-overview .rpt-gap, .rpt-overview .rpt-line { display:grid; min-width:0; gap:5px; padding:12px 0; border-top:1px solid var(--line); }
+.rpt-overview .rpt-gap { border:1px solid var(--line); border-left:3px solid var(--xp-solar); border-radius:10px; padding:14px; }
+.rpt-overview summary { cursor:pointer; font-weight:550; color:var(--brand-text); padding:5px 0; }
+.rpt-overview p { margin:0; font-size:14px; line-height:1.5; white-space:pre-line; }

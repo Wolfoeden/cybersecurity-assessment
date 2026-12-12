@@ -59,7 +59,7 @@ try {
           role: "senior",
         },
       });
-    if (path === "/api/assessment/memberships")
+    if (path === "/api/assessment/staff-memberships")
       return route.fulfill({
         json: [{ tenant_id: "tenant_test", role: "senior_assessor" }],
       });
@@ -78,7 +78,7 @@ try {
     }
     await route.fulfill({ json: record() });
   });
-  await page.goto(origin + "/");
+  await page.goto(origin + "/?bereich=p&liste=1");
   const queue = page.getByRole("button", {
     name: "Anfrage übernehmen",
   });
@@ -107,7 +107,12 @@ try {
     .getByRole("button", { name: "Fragen", exact: true })
     .click();
   await page.getByRole("heading", { name: "Freigegebene Fragen" }).waitFor();
-  assert.equal(page.url(), origin + "/?fall=" + id);
+  assert.equal(page.url(), origin + "/?bereich=p&fall=" + id);
+  await page.locator(".xp-person").click();
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.locator(".xp-role").filter({hasText:"Pioneer"}).waitFor();
+  assert.doesNotMatch(await page.locator("main").innerText(),/Freigegebene Fragen|Fallübersicht|Zurück|Prüfumfang erstellen/);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
     await page.evaluate(

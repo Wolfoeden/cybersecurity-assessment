@@ -1,3 +1,6 @@
+import { catalog } from "./catalog";
+import { caseText } from "./caseText";
+import { t } from "./locale";
 import React from "react";
 import type { CaseRecord } from "./caseTypes";
 import { requestsFor, waiting } from "./QuestionRequests";
@@ -15,15 +18,15 @@ export function CaseOverview({ c, open }: { c: CaseRecord; open: (id: string) =>
       return { q, status, submitted };
     });
   });
-  return <section className="card sheet assessor-detail" aria-label="Fallübersicht">
-    <div className="sech"><h2>Fallübersicht</h2>{c.order_deadline && <span className="lbl">Bericht bis {new Date(c.order_deadline.slice(0, 10) + "T12:00:00").toLocaleDateString("de-DE")}</span>}</div>
+  return <section className="card sheet assessor-detail" aria-label={t("Fallübersicht", "Case overview")}>
+    <div className="sech"><h2>{t("Fallübersicht", "Case overview")}</h2>{c.order_deadline && <span className="lbl">{t("Bericht bis", "Report due")} {new Date(c.order_deadline.slice(0, 10) + "T12:00:00").toLocaleDateString(t("de-DE", "en-GB"))}</span>}</div>
     {rows.length ? <>
-      <p>{rows.length} Fragen im laufenden Fragebogen</p>
+      <p>{rows.length} {t("Fragen im laufenden Fragebogen", "questions in the current questionnaire")}</p>
       <div className="pillrow">{["Zu bewerten", "Beim Kunden", "Antwort eingegangen", "Bewertet"].map(status =>
-        <span key={status} className="chip mute">{status} · {rows.filter(r => r.status === status).length}</span>)}</div>
-      <details><summary>Alle Fragen im Überblick</summary>{rows.map(({ q, status, submitted }) =>
-        <div className="split block" key={q.id}>{submitted ? <button className="btn q" onClick={() => open(q.id)}>{q.question}</button> : <span>{q.question}</span>}<small>{status}</small></div>)}</details>
-    </> : <p>Der Fragebogen wurde noch nicht bereitgestellt.</p>}
-    {c.scope && <details><summary>Prüfumfang ansehen</summary><p className="prose">{c.scope}</p></details>}
+        <span key={status} className="chip mute">{caseText(status)} · {rows.filter(r => r.status === status).length}</span>)}</div>
+      <details><summary>{t("Alle Fragen im Überblick", "View all questions")}</summary>{rows.map(({ q, status, submitted }) =>
+        <div className="split block" key={q.id}>{submitted ? <button className="btn q" onClick={() => open(q.id)}>{catalog(q.question)}</button> : <span>{catalog(q.question)}</span>}<small>{caseText(status)}</small></div>)}</details>
+    </> : <p>{t("Der Fragebogen wurde noch nicht bereitgestellt.", "The questionnaire has yet to be shared.")}</p>}
+    {c.scope && <details><summary>{t("Prüfumfang ansehen", "View scope")}</summary><p className="prose">{c.scope}</p></details>}
   </section>;
 }

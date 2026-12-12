@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, createHash, createHmac, randomBytes } from "node:crypto";
 import { connect } from "../server/db.ts";
 import { appFor } from "../server/app.ts";
 import { provision } from "../server/provision.ts";
 
 test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identitätsdienst", async () => {
   delete process.env.PORTAL_CASE_BACKEND;
+  const signingKey = randomBytes(32);
+  const previousKey = process.env.PORTAL_3PA_SIGNING_KEY;
   let email = "kunde@example.test",
     subject = randomUUID(),
     challenge = "";
@@ -40,7 +42,24 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
       assert.equal(req.headers["x-forwarded-host"], "dev.x-portal.eu");
       const path = new URL(req.url, "http://local").searchParams.get("path");
       res.setHeader("Content-Type", "application/json");
-      if (path === "/memberships") {
+      if (path === "/me") {
+        assert.equal(req.method, "GET");
+        res.end(JSON.stringify({user:{id:subject,tenant_id:"tenant_test",generic_role:"customer"}}));
+        return;
+      }
+      if (path === "/cases" && req.method === "POST") {
+        const chunks:Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        const time = req.headers["x-portal-order-time"];
+        assert.match(String(time), /^\d{13}$/);
+        assert.equal(req.headers["x-portal-order-signature"], createHmac("sha256",signingKey)
+          .update(JSON.stringify([time,"tenant_test",subject,body])).digest("hex"));
+        assert.ok(body.intake.feeLine);
+        res.end(JSON.stringify({id:"3PA-2026-012"}));
+        return;
+      }
+      if (path === "/memberships" || path === "/staff-memberships") {
         res.end(
           JSON.stringify([{ tenant_id: "tenant_test", role: "customer" }]),
         );
@@ -212,8 +231,42 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
     subject = pioneerSubject;
     process.env.PORTAL_CASE_BACKEND = "http://127.0.0.1:" + port;
     process.env.PORTAL_CASE_SESSION_KEY = "ab".repeat(32);
+    process.env.PORTAL_3PA_SIGNING_KEY = signingKey.toString("hex");
     const integrated = await appFor(db);
     try {
+      for (const [journey, area, project] of [
+        ["pioneer", "p", "pioniere"],
+        ["customer", "c", "unternehmen"],
+      ] as const) {
+        const expired = await integrated.inject({ url: "/projekte?bereich=" + project + "&tab=" + randomUUID() });
+        assert.equal(expired.headers.location, "/?wechsel=1&projekte=" + area);
+        for (const destination of ["projects", "assessments"]) {
+          const tab = randomUUID();
+          const request = await integrated.inject({
+            method: "POST", url: "/api/auth/start",
+            payload: { provider: "email", email, journey, caseId: null, tab, destination },
+          });
+          assert.equal(request.statusCode, 200, request.body);
+          const result = await integrated.inject({
+            url: "/auth/callback?token_hash=test-hash&type=email",
+            cookies: { portal_login: request.cookies[0].value },
+          });
+          const target = destination === "projects" ? "/projekte?bereich=" + project : "/?bereich=" + area + "&liste=1";
+          assert.equal(result.headers.location, target + "&tab=" + tab);
+          const device = result.cookies.find(v => v.name === "portal_device");
+          assert.ok(device);
+          const me = await integrated.inject({
+            url: "/api/me", cookies: { portal_device: device.value },
+            headers: { "x-portal-tab": tab, "x-portal-bound": "1" },
+          });
+          assert.equal(me.statusCode, 200, me.body);
+        }
+      }
+      const unsafe = await integrated.inject({
+        method: "POST", url: "/api/auth/start",
+        payload: { provider: "email", email, journey: "customer", caseId: null, tab: randomUUID(), destination: "//example.org" },
+      });
+      assert.equal(unsafe.statusCode, 400);
       const start = await integrated.inject({
         method: "POST",
         url: "/api/auth/start",
@@ -243,6 +296,21 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
       });
       assert.equal(res.statusCode, 200, res.body);
       assert.equal(res.json()[0].id, "3PA-2026-011");
+      const terms = await integrated.inject({url:"/api/assessment/third-party/terms",cookies:{session}});
+      assert.equal(terms.statusCode,200);
+      const order = await integrated.inject({
+        method:"POST",url:"/api/assessment/cases?tenant_id=tenant_test&role=customer",
+        cookies:{session},headers:{"x-portal-order-signature":"ignored"},
+        payload:{client:"Testbetrieb",product:"Entwicklung",intake:{
+          version:4,goals:["Third-Party-Assessment"],legal_form:"SOLE_PROPRIETOR",consent:true,
+          pilot_ack:true,quoteId:terms.json().quoteId,triage:{
+            "P0.1":["SOFTWARE_DEV"],"P0.2":{CONFIDENTIALITY:1,INTEGRITY:1,AVAILABILITY:1},
+            "P0.3":["NONE"],"P0.4":["NO_ACCESS"],"P0.10":"SOLO_DEV","SD.3.2":"A",
+          },
+        }},
+      });
+      assert.equal(order.statusCode,200,order.body);
+      assert.equal(order.json().id,"3PA-2026-012");
       const workspace = await integrated.inject({
         method: "POST",
         url: "/api/assessment/workspace?tenant_id=tenant_test",
@@ -316,6 +384,8 @@ test("Einladung und öffentlicher Einstieg mit echtem SDK und isoliertem Identit
       await integrated.close();
       delete process.env.PORTAL_CASE_BACKEND;
       delete process.env.PORTAL_CASE_SESSION_KEY;
+      if(previousKey===undefined)delete process.env.PORTAL_3PA_SIGNING_KEY;
+      else process.env.PORTAL_3PA_SIGNING_KEY=previousKey;
     }
   } finally {
     await app.close();

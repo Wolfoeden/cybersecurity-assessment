@@ -1,3 +1,4 @@
+import { t } from "./locale";
 import React, { useEffect, useState } from "react";
 import { Wallet } from "lucide-react";
 import type { CaseView } from "../shared/model";
@@ -58,10 +59,10 @@ export function Payment({
         ([k]) => k === (wallet || wallets[0]?.[0]),
       )?.[1];
       if (!provider)
-        throw Error("Eine Cardano-Wallet für Preprod ist erforderlich.");
+        throw Error(t("Eine Cardano-Wallet für Preprod ist erforderlich.", "You need a Cardano Preprod wallet."));
       const w = await provider.enable();
       if ((await w.getNetworkId()) !== 0)
-        throw Error("Bitte in der Wallet Cardano Preprod wählen.");
+        throw Error(t("Bitte in der Wallet Cardano Preprod wählen.", "Select Cardano Preprod in your wallet."));
       const base = "/api/cases/" + c.id + "/payment/";
       const p = await api<{ hash: string; unsigned: string; signed?: string }>(
         base + "plan",
@@ -81,7 +82,7 @@ export function Payment({
       try {
         const confirmedHash = await w.submitTx(signed);
         if (confirmedHash !== p.hash)
-          throw Error("Abweichende Transaktionskennung.");
+          throw Error(t("Abweichende Transaktionskennung.", "Transaction ID mismatch."));
       } catch (e) {
         try {
           onUpdate(await api(base + "confirm", "POST", { hash: p.hash }));
@@ -101,7 +102,7 @@ export function Payment({
     <div className="sec">
       {pending ? (
         <p role="status">
-          Auszahlung gesendet. Die Bestätigung auf Preprod steht aus.
+          {t("Auszahlung gesendet. Die Bestätigung auf Preprod steht aus.", "Payout submitted. Awaiting confirmation on Preprod.")}
         </p>
       ) : (
         <>
@@ -112,12 +113,12 @@ export function Payment({
               disabled={!verified || busy}
               onChange={(e) => accept(e.target.checked)}
             />
-            Ich nehme die Lieferung an
+            {t("Ich nehme die Lieferung an", "I accept the delivery")}
           </label>
           <small>
             {verified
-              ? "5 tADA an die vereinbarte Prüfer-Wallet, zuzüglich Netzwerkgebühr."
-              : "Bitte zuerst die heruntergeladene PDF prüfen."}
+              ? t("5 tADA an die vereinbarte Prüfer-Wallet, zuzüglich Netzwerkgebühr.", "5 tADA to the agreed assessor wallet, plus the network fee.")
+              : t("Bitte zuerst die heruntergeladene PDF prüfen.", "Check the downloaded PDF first.")}
           </small>
           {wallets.length > 1 && (
             <label>
@@ -140,10 +141,10 @@ export function Payment({
             onClick={pay}
           >
             <Wallet />
-            Auszahlung mit Wallet freigeben
+            {t("Auszahlung mit Wallet freigeben", "Approve payout with wallet")}
           </button>
           {!wallets.length && (
-            <small>Öffnen Sie den Fall mit Ihrer Cardano-Preprod-Wallet.</small>
+            <small>{t("Öffnen Sie den Fall mit Ihrer Cardano-Preprod-Wallet.", "Open this case with your Cardano Preprod wallet.")}</small>
           )}
         </>
       )}

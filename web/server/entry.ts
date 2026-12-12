@@ -11,6 +11,7 @@ const start = z.object({
   provider: z.enum(["google", "linkedin_oidc", "github", "email"]),
   email: z.email().max(254).optional(),
   journey: z.enum(["customer", "pioneer"]),
+  destination: z.enum(["projects", "assessments"]).optional(),
   caseId: z
     .union([z.uuid(), z.string().regex(/^3PA-\d{4}-\d{3,6}$/)])
     .nullable(),
@@ -258,6 +259,15 @@ export function entryRoutes(app: FastifyInstance, db: DB, secure: boolean) {
     const caseSession = usesExistingCases() ? auth?.data.session : undefined;
     if (usesExistingCases() && !caseSession) return failed();
     await beginSession(db, reply, id, f.tab, secure, caseSession || undefined);
+    // Both destinations are internal. The selected journey never grants a role.
+    // Keep invitations and pending logins created before this change intact.
+    if (caseSession && !f.caseId && f.destination) {
+      const company = f.journey === "customer";
+      const target = f.destination === "projects"
+        ? "/projekte?bereich=" + (company ? "unternehmen" : "pioniere")
+        : "/?bereich=" + (company ? "c" : "p") + "&liste=1";
+      return reply.redirect(target + "&tab=" + encodeURIComponent(f.tab));
+    }
     return reply.redirect(back);
   });
 }

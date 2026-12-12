@@ -1,10 +1,14 @@
+import { offerFee } from "../shared/offer-fee.ts";
 import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { planAnchor } from "../../off-chain/dist/index.js";
 import type { DB } from "./db.ts";
-import { caseIdSchema, feeConfig, feePaid, fresh, RETRY } from "./fee.ts";
+import { reportPaid } from "./invoices.ts";
+import { billing } from "./invoice-config.ts";
+import { caseIdSchema, feeConfig, fresh, RETRY } from "./fee.ts";
 import { reportPdf, type ReleasedReport } from "./report-pdf.ts";
+import { reportLanguage } from "./report-locale.ts";
 import { addWitness, expiredUnconfirmed, onChain, preprodAddress, problem } from "./wallet.ts";
 
 /** A call to the XPORTAL case API with the signed-in user's session. GET without body. */
@@ -12,6 +16,7 @@ export type CaseApi = <T = Record<string, any>>(
   req: FastifyRequest,
   route: string,
   body?: Record<string, unknown>,
+  orderHeaders?: Record<string,string>,
 ) => Promise<T>;
 
 type Case = Record<string, any> & {
@@ -19,7 +24,7 @@ type Case = Record<string, any> & {
   revision: number;
   process: { step: string };
 };
-type Result = { case: Case; viewer: { case_role?: string } };
+type Result = { case: Case; viewer: { case_role?: string; tenant_id?: string } };
 type Stored = {
   case_id: string;
   report_id: string;
@@ -76,6 +81,7 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
         message: z.string().trim().max(1500).default(""),
       })
       .parse(req.body);
+    const quote=billing()?.quote;
     let c = await senior(req);
     if (c.process.step === "auftrag_eingegangen")
       c = (await gated(req, c, "process/confirm-order", { order_deadline: f.deadline })).case;
@@ -95,9 +101,7 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     const fee = feeConfig();
     const message = [
       f.message,
-      fee.enabled
-        ? "Honorar: " + fee.ada + " tADA, zu überweisen beim Download des Prüfberichts."
-        : "",
+      offerFee(quote,fee.ada),
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -138,7 +142,7 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     if (!row) return { report: null };
     if (row.signed && !row.anchored && (await onChain(row.hash!).catch(() => false)))
       [row] = await db.rows<Stored>(
-        "UPDATE portal_report SET anchored=now() WHERE case_id=$1 AND hash=$2 RETURNING *",
+        "UPDATE portal_report SET anchored=COALESCE(anchored,clock_timestamp()) WHERE case_id=$1 AND hash=$2 RETURNING *",
         [id, row.hash],
       );
     const sent = row.anchored || (row.signed && (fresh(row.signed_at) ||
@@ -174,13 +178,14 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     if (prior?.signed && prior.report_id !== report.id)
       throw problem("Der signierte Bericht gehört zu einer anderen Version.");
     if (!prior || (prior.report_id !== report.id && !prior.signed)) {
-      const pdf = await reportPdf(c.id, report);
+      const pdf = await reportPdf(c.id, report, reportLanguage(req));
       const fingerprint = createHash("sha256").update(pdf).digest("hex");
       await db.rows(
         `INSERT INTO portal_report(case_id,report_id,pdf,fingerprint) VALUES($1,$2,$3,$4)
          ON CONFLICT(case_id) DO UPDATE SET report_id=EXCLUDED.report_id,pdf=EXCLUDED.pdf,
-           fingerprint=EXCLUDED.fingerprint,signer=NULL,hash=NULL,unsigned=NULL
-         WHERE portal_report.signed IS NULL`,
+           fingerprint=EXCLUDED.fingerprint,created=clock_timestamp(),signer=NULL,hash=NULL,unsigned=NULL
+         WHERE portal_report.signed IS NULL
+           AND portal_report.report_id IS DISTINCT FROM EXCLUDED.report_id`,
         [c.id, report.id, pdf, fingerprint],
       );
     }
@@ -234,7 +239,7 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
     if (row.signed) return { hash, signed: row.signed };
     const signed = addWitness(row.unsigned, witness, preprodAddress(row.signer)!.key);
     const [out] = await db.rows<{ signed: string }>(
-      "UPDATE portal_report SET signed=COALESCE(signed,$3),signed_at=COALESCE(signed_at,now()) WHERE case_id=$1 AND hash=$2 RETURNING signed",
+      "UPDATE portal_report SET signed=COALESCE(signed,$3),signed_at=COALESCE(signed_at,clock_timestamp()) WHERE case_id=$1 AND hash=$2 RETURNING signed",
       [c.id, hash, signed],
     );
     if (!out) throw problem("Der Entwurf wurde ersetzt. Bitte neu laden.");
@@ -258,20 +263,45 @@ export function assessorRoutes(app: FastifyInstance, db: DB, cases: CaseApi) {
   });
 
   // Download: Kunden nach der Überweisung, Prüfteam jederzeit.
-  app.get("/api/assessment/report/:id", async (req, reply) => {
+  const transfers = new WeakMap<FastifyRequest, [string,string,string]>();
+  const logAccess = (params: [string,string,string], action: "requested"|"sent") =>
+    db.rows("INSERT INTO portal_report_access(tenant_id,case_id,report_id,action) VALUES($1,$2,$3,$4)", [...params,action]);
+  app.get("/api/assessment/report/:id", {
+    async onResponse(req, reply) {
+      const transfer = transfers.get(req);
+      if (transfer && reply.statusCode === 200)
+        await logAccess(transfer, "sent");
+    },
+  }, async (req, reply) => {
     const id = caseIdSchema.parse((req.params as { id: string }).id);
     const r = await read(req, id);
+    if (r.case.id !== id || !["customer","junior","senior","team"].includes(r.viewer?.case_role ?? ""))
+      throw problem("Für Ihre Rolle gesperrt.", 403);
     const row = await stored(id);
     if (!row) throw problem("Der Bericht ist noch nicht freigegeben.", 404);
+    if (createHash("sha256").update(row.pdf).digest("hex") !== row.fingerprint)
+      throw problem("Die PDF stimmt nicht mit ihrem Fingerprint überein.");
     if (r.viewer.case_role === "customer") {
       if (!["bericht_uebermittelt", "abgeschlossen"].includes(r.case.process.step))
         throw problem("Der Bericht ist noch nicht übermittelt.", 404);
       if (!row.anchored) throw problem("Die Bestätigung des PDF-Fingerprints steht noch aus.");
-      if (feeConfig().enabled && !(await feePaid(db, id)))
+      if (row.report_id !== r.case.reports?.at(-1)?.id)
+        throw problem("Die Berichtsversion wurde geändert. Bitte neu laden.");
+      if (!(await reportPaid(db,id,r,row)))
         throw problem("Bitte zuerst das Honorar überweisen.", 402);
+      if (!r.viewer.tenant_id || (r.case.tenant_id && r.case.tenant_id !== r.viewer.tenant_id))
+        throw problem("Für Ihre Rolle gesperrt.", 403);
+      if (req.method === "GET") {
+        const transfer: [string,string,string] = [r.viewer.tenant_id,id,row.report_id];
+        await logAccess(transfer, "requested");
+        // Fastify runs onResponse on both 'finish' and 'error'. Mark only a
+        // successful finish, before the Fastify listener reads the marker.
+        reply.raw.prependOnceListener("finish", () => transfers.set(req, transfer));
+      }
     }
     return reply
       .type("application/pdf")
+      .header("Cache-Control", "private, no-store")
       .header(
         "Content-Disposition",
         `attachment; filename="XPORTAL-Pruefbericht-${id}-${row.report_id}.pdf"`,
