@@ -132,11 +132,18 @@ export type CaseRecord = {
   question_reviews?: Record<string, QuestionReview>;
   case_ai_available?: boolean;
   question_source_approvals?: Record<string, { id: string; scope_version: number; revoked_at?: string; reference: string }>;
-  ai_source_releases?: { id: string; criterion_id: string; evidence_id: string; excerpt: string; scope_version: number; revoked_at?: string }[];
+  ai_source_releases?: { id: string; criterion_id: string; question_id?:string; evidence_id: string; excerpt: string; scope_version: number; revoked_at?: string }[];
   agent_runs?: {
     question_review?: boolean; question_id?: string; run_id: string; approval_id?: string; at: string;
     claims?: { source_id: string; statement: string; quote: string }[]; recommendation?: string;
     review_plan?: string; missing_information?: string; source_ids?: string[];
+    scope_version?: number;
+    draft?: {
+      check_plan: string; rationale: string; finding: string; recommendation: string;
+      risk?: string; impact?: number; likelihood?: number; finding_verification?: string;
+      finding_target_date?: string;
+    };
+    knowledge_sources?: {id:number; key:string; label:string; question_id:string}[];
   }[];
   question_review_drafts?: Record<string, QuestionReview>;
   ai_evaluations?: Record<string, {
@@ -190,6 +197,7 @@ export type QuestionReview = {
   confirmed_citations?: { run_id: string; items: { key: string; ref: string }[] } | null;
   fulfillment: string; finding: string; rationale: string; recommendation?: string; measure_minimum?: string;
   method?: string; check_object?: string; sample?: string; check_reference?: string;
+  review_plan?: string;
   check_result?: string; check_limits?: string; effectiveness?: string; strength?: string;
   source?: { id: number; label: string } | null; scope_version: number; needs_review?: boolean;
 };

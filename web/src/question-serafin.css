@@ -1,0 +1,55 @@
+.sf-head,.sf-split,.sf-actions,.sf-steps,.sf-steps span,.sf-context span{
+  display:flex;align-items:center;gap:8px;
+}
+.sf-head,.sf-split,.sf-actions{flex-wrap:wrap;justify-content:space-between}
+.xp-assessment .sf-head h3{margin:0;font:620 19px/1.35 Geist,sans-serif;letter-spacing:-.025em}
+.sf-head{margin:0 0 14px}
+.xp-assessment .sf-head .sf-trigger{
+  border-radius:99px;background:color-mix(in srgb,var(--brand) 9%,var(--panel));
+  border:1px solid color-mix(in srgb,var(--brand) 30%,var(--line));
+  color:var(--brand-text);padding:7px 14px;font-size:14px;min-height:36px;font-weight:580;gap:7px;
+}
+.xp-assessment .sf-head .sf-trigger:hover{border-color:var(--brand);background:var(--panel2)}
+.xp-assessment .desk-dialog.desk-wide{max-width:min(660px,calc(100vw - 24px));overscroll-behavior:contain}
+.sf-session,.sf-session fieldset,.sf-citations,.sf-context{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.sf-session :is(strong,p,small,blockquote){overflow-wrap:anywhere}
+.xp-assessment .sf-form label textarea{min-height:78px; height:88px;resize:vertical}
+.sf-session:focus{outline:none}
+.sf-session fieldset{margin:0;padding:0;min-width:0;border:none}
+.sf-session p,.sf-session blockquote{margin:0;white-space:pre-line}
+.sf-session small,.sf-session .lbl{color:var(--muted);font-size:13px;font-weight:480}
+.sf-session summary{cursor:pointer;color:var(--brand-text)}
+.sf-quote{display:grid;gap:6px;min-width:0}
+.sf-quote p{white-space:pre-wrap}
+.sf-quote strong{font-size:14px;color:var(--brand-text)}
+.sf-steps{font-size:13px;gap:5px;color:var(--muted);margin:0}
+.sf-steps span{flex:1 1 auto;padding-bottom:7px;border-bottom:2px solid var(--line);line-height:1.35}
+.sf-steps span[aria-current],.sf-steps [data-done=true]{border-color:var(--brand);color:var(--brand-text)}
+.sf-steps span[aria-current]{font-weight:650}
+.sf-question{font-weight:610;line-height:1.4;font-size:17px}
+.sf-context,.sf-applied{background:var(--panel2);border-radius:12px;padding:14px;gap:6px}
+.sf-context span{font-size:13px;color:var(--brand-text)}
+.sf-context span svg{flex:none}
+.sf-context p{font-size:15px;line-height:1.5}
+.sf-session label.check{display:flex;align-items:flex-start;line-height:1.5}
+.sf-session label.check input{flex-shrink:0;margin-top:3px}
+.sf-actions{border-top:1px solid var(--line);padding-top:14px}
+.sf-actions .btn.p{margin-left:auto}
+.sf-citations blockquote{border-left:2px solid var(--brand);padding-left:12px;line-height:1.45}
+.sf-citations p,.sf-citations blockquote{font-size:14px}
+.xp-assessment .sf-payload{background:var(--panel2);border:1px solid var(--line);padding:14px;border-radius:12px;
+  max-height:40dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:13px;margin:0;}
+.sf-applied{font-size:14px}
+.sf-applied .desk-link{display:inline-flex;margin-right:10px;font-size:13px}
+.xp-assessment .sf-filled{border-color:var(--brand);background-color:color-mix(in srgb,var(--brand) 5%,var(--panel))}
+@media(prefers-reduced-motion:no-preference){
+ .sf-filled{animation:sf-insert 1.4s ease-out}
+ @keyframes sf-insert{from{box-shadow:0 0 0 5px color-mix(in srgb,var(--brand) 28%,transparent)}to{box-shadow:0 0 0 0 transparent}}
+}
+@media(max-width:560px){
+ .sf-steps,.sf-session small{font-size:12px}
+ .sf-steps span{gap:3px;align-self:stretch}
+ .sf-actions .btn.p{width:100%;margin:0}
+ .sf-head{align-items:flex-start}
+ .sf-session label,.sf-session :is(select,input,textarea){min-width:0;max-width:100%}
+}

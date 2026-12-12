@@ -11,8 +11,8 @@ export function DeskActions({children}:{children:React.ReactNode}) {
   return slot ? createPortal(children,slot) : <>{children}</>;
 }
 
-export function DeskDialog({title,close,children}:{
-  title:string;close:()=>void;children:React.ReactNode;
+export function DeskDialog({title,close,children,busy=false,wide=false}:{
+  title:string;close:()=>void;children:React.ReactNode;busy?:boolean;wide?:boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -20,10 +20,11 @@ export function DeskDialog({title,close,children}:{
     dialog.showModal();
     return ()=>dialog.close();
   },[]);
-  return <dialog ref={ref} className="desk-dialog" aria-label={title} onCancel={close}>
+  return <dialog ref={ref} className={"desk-dialog"+(wide?" desk-wide":"")} aria-label={title}
+    onCancel={e=>{e.preventDefault();if(!busy)close()}}>
     <div className="desk-subhead">
       <h2>{title}</h2>
-      <button type="button" className="desk-link" aria-label={t("Schließen","Close")} onClick={close}><X size={20}/></button>
+      <button type="button" className="desk-link" disabled={busy} aria-label={t("Schließen","Close")} onClick={close}><X size={20}/></button>
     </div>
     {children}
   </dialog>;
