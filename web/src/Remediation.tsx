@@ -19,7 +19,7 @@ export function Remediation({review,field}:{
     <h3>{t("Risiko und Nachprüfung","Risk and verification")}</h3>
     <div>{(["impact","likelihood"] as const).map(key=>
       <label key={key}>{key==="impact"?t("Auswirkung","Impact"):t("Eintrittswahrscheinlichkeit","Likelihood")}
-        <select value={review[key]??""} onChange={event=>field(key,Number(event.target.value)||undefined)}>
+        <select name={key} value={review[key]??""} onChange={event=>field(key,Number(event.target.value)||undefined)}>
           <option value="">{t("Bitte wählen","Select")}</option>
           {levels.slice(0,key==="impact"?4:3).map((text,index)=><option key={index} value={index+1}>{index+1} · {text}</option>)}
         </select>
@@ -27,10 +27,10 @@ export function Remediation({review,field}:{
     </div>
     {!!score&&<p role="status"><b>{levels[level]} · {score}/12</b> {guidance[level]}</p>}
     <label>{t("Was kann dadurch passieren?","What could happen?")}
-      <textarea maxLength={4000} value={review.risk??""} onChange={e=>field("risk",e.target.value)}/></label>
+      <textarea name="risk" maxLength={4000} value={review.risk??""} onChange={e=>field("risk",e.target.value)}/></label>
     <label>{t("Zieltermin","Target date")}
-      <input type="date" value={review.finding_target_date??""} onChange={e=>field("finding_target_date",e.target.value)}/></label>
+      <input name="finding_target_date" type="date" value={review.finding_target_date??""} onChange={e=>field("finding_target_date",e.target.value)}/></label>
     <label>{t("Wie wird die Umsetzung nachgewiesen?","How will implementation be verified?")}
-      <textarea maxLength={4000} value={review.finding_verification??""} onChange={e=>field("finding_verification",e.target.value)}/></label>
+      <textarea name="finding_verification" maxLength={4000} value={review.finding_verification??""} onChange={e=>field("finding_verification",e.target.value)}/></label>
   </section>;
 }

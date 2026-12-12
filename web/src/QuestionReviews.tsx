@@ -1,3 +1,4 @@
+import { applySuggestions, suggestionKeys, suggestions, type SuggestedKey } from "./serafinFields";
 import { DeskActions } from "./DeskActions";
 import { Remediation } from "./Remediation";
 import { reviewProgress } from "./ThirdPartyOverview";
@@ -53,7 +54,24 @@ function QuestionSheet({ result, endpoint, update, criterion, task, q, visible, 
   const previous = draft || saved;
   const [origin, link] = useState<{ run_id: string; indices: number[] } | null>(() => previous?.question_source ?? null);
   const linkedRun = c.agent_runs?.find(r => r.question_review && r.question_id === q.id && r.run_id === origin?.run_id);
-  const editor = useRef<HTMLSelectElement>(null);
+  const [inserted,mark] = useState<SuggestedKey[]>([]);
+  const [undo,setUndo] = useState<{before:QuestionReview;origin:typeof origin}|null>(null);
+  const fields = useRef<HTMLFormElement>(null);
+  function jump(key:SuggestedKey) {
+    const control=fields.current?.elements.namedItem(key);
+    if(control instanceof HTMLElement) {
+      control.focus({preventScroll:true});
+      control.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+    }
+  }
+  useEffect(()=>{
+    const marked:HTMLElement[]=[];
+    for (const key of inserted) {
+      const field=fields.current?.elements.namedItem(key);
+      if(field instanceof HTMLElement){field.classList.add("sf-filled");marked.push(field);}
+    }
+    return ()=>marked.forEach(field=>field.classList.remove("sf-filled"));
+  },[inserted]);
   const storedCitations = current(previous, c) ? previous?.confirmed_citations : null;
   const [picked, pick] = useState(() => ({ run: storedCitations?.run_id, keys: storedCitations?.items.map(s => s.key) || [] as string[] }));
   const [form, set] = useState<QuestionReview>(() => ({
@@ -94,14 +112,15 @@ function QuestionSheet({ result, endpoint, update, criterion, task, q, visible, 
     return () => { active = false; };
   }, [lookup, q.id, c.revision, attempt, result.viewer.case_role, visible]);
   function field(key: keyof QuestionReview, value: string | number | undefined) {
-    set(f => ({ ...f, [key]: value })); notify("");
+    set(f => ({ ...f, [key]: value })); notify(""); setUndo(null);
+    if(inserted.some(k=>k===key))mark(keys=>keys.filter(k=>k!==key));
   }
-  function editRun(run: QuestionRun) {
-    const claims = run.claims ?? [];
-    set(f => ({ ...f, fulfillment: run.recommendation ?? "", finding: claims.map(claim => claim.statement).join("\n").slice(0, 4000),
-      rationale: run.missing_information ?? "" }));
-    link({ run_id: run.run_id, indices: claims.map((_, i) => i) });
-    fail(""); notify(""); editor.current?.focus();
+  function editRun(run:QuestionRun,replace:boolean) {
+    const {next,changed}=applySuggestions(form,run,replace,requirePlan);
+    setUndo({before:form,origin});set(next);mark(changed);
+    if(replace||!origin)link({run_id:run.run_id,indices:(run.claims??[]).map((_,i)=>i)});
+    fail("");notify("");
+    requestAnimationFrame(()=>{if(changed[0])jump(changed[0])});
   }
   async function save(asDraft = false) {
     lock(true); fail(""); notify("");
@@ -123,7 +142,7 @@ function QuestionSheet({ result, endpoint, update, criterion, task, q, visible, 
             finding_criticality:undefined,finding_verification:undefined, finding_target_date:undefined, risk_score:undefined} : {}),
         },
       });
-      update(r);
+      update(r);mark([]);setUndo(null);
       if(c.third_party && senior) advance(r);
       notify(senior ? origin ? "Bewertung für den Prüfbericht bestätigt." : "Bewertung gespeichert." : "Entwurf zur Prüfung gespeichert.");
     } catch (e) { fail(message(e)); } finally { lock(false); }
@@ -136,9 +155,7 @@ function QuestionSheet({ result, endpoint, update, criterion, task, q, visible, 
       {(answer?.note || task.note) && <p className="prose">{answer?.note || task.note}</p>}</section>
     <section><h3>{t("Nachweise", "Evidence")}</h3>{files.length ? files.map(e => <Evidence key={e.id} file={e} url={endpoint(base + "/evidence/" + e.id + "/download")} />) : <p>{t("Zu dieser Frage liegt kein Nachweis vor.", "No evidence is available for this question.")}</p>}</section>
     <QuestionRequests c={c} criterion={criterion.id} question={q.id} canSend={canEdit && result.viewer.case_role === "senior"} endpoint={endpoint} update={update} />
-    {canEdit && <QuestionSerafin result={result} criterion={criterion.id} question={q} note={answer?.note || ""} endpoint={endpoint} update={update}
-      editRun={editRun} hasReview={!!(form.finding || form.rationale || form.fulfillment)} />}
-    <section><h3>{t("Serafins Fundstellen", "Serafin’s sources")}</h3>
+    <section><h3>{t("Wissensbasis", "Knowledge base")}</h3>
       {modelFinding && <div className="block"><strong>{t("Serafins Auswertung dieser Antwort", "Serafin’s analysis of this answer")}</strong>
         <p>{modelFinding.observation}</p>{modelFinding.gap && <p>{t("Offener Punkt ·", "Open point ·")} {modelFinding.gap}</p>}
         {modelFinding.citations.map(ref => <label key={ref.key} className="check"><input type="checkbox"
@@ -157,23 +174,40 @@ function QuestionSheet({ result, endpoint, update, criterion, task, q, visible, 
         {canEdit && <button className="btn q" aria-pressed={sourceId === s.id} onClick={() => choose(sourceId === s.id ? null : s.id)}>{sourceId === s.id ? t("Fundstelle entfernen", "Remove reference") : t("Im Bericht zitieren", "Cite in report")}</button>}</details>)}</section>
     </div>
     <div className={c.third_party?"direct-decision":"legacy-decision"}>
-    {canEdit ? <form id={formId} className="form" onSubmit={e => {
+    {canEdit && <div className="sf-head">
+      <h3>{t("Ihre Bewertung","Your review")}</h3>
+      <QuestionSerafin result={result} criterion={criterion.id} question={q} note={answer?.note||""}
+        answer={answer?.answer||""} knowledgeCount={sources?.length??null} knowledgeError={!!sourceError} endpoint={endpoint} update={update}
+        editRun={editRun} hasReview={!!(origin||form.measure_minimum||suggestionKeys.some(k=>form[k]))} status={form.fulfillment}/>
+    </div>}
+    {canEdit ? <form id={formId} ref={fields} className="form" onSubmit={e => {
       e.preventDefault(); void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "draft");
     }}>
-      <h3>{t("Ihre Bewertung", "Your review")}</h3>{draft && <p>{t("Prüfentwurf vorhanden", "Draft review available")}</p>}
+      {draft && <p>{t("Prüfentwurf vorhanden", "Draft review available")}</p>}
       {saved?.question_source && current(saved, c) && <p className="lbl">{t("Für den Prüfbericht bestätigt", "Confirmed for the report")}{saved.assessor && t(" von ", " by ") + saved.assessor}{saved.at && t(" am ", " on ") + new Date(saved.at).toLocaleString(t("de-DE", "en-GB"))}</p>}
-      <label>{t("Ergebnis", "Result")}<select ref={editor} aria-label={t("Ergebnis", "Result")} required value={form.fulfillment} onChange={e => field("fulfillment", e.target.value)}><option value="">{t("Bitte wählen", "Select")}</option>{(c.third_party?[...outcomes,"Nicht anwendbar"]:outcomes).map(o => <option key={o} value={o}>{caseText(o)}</option>)}</select></label>
+      {(inserted.length>0 || undo) && <div className="sf-applied" role="status">
+        <div className="sf-split"><b>{t("Serafins Entwurf · bitte prüfen","Serafin’s draft · review before saving")}</b>
+          {undo && <button className="desk-link" type="button" onClick={()=>{set(undo.before);link(undo.origin);setUndo(null);mark([])}}>{t("Rückgängig","Undo")}</button>}
+        </div>
+        {inserted.map(key=><button type="button" key={key} className="desk-link" onClick={()=>jump(key)}>{suggestions()[key]}</button>)}
+      </div>}
+      <label>{t("Ergebnis", "Result")}<select name="fulfillment" aria-label={t("Ergebnis", "Result")} required value={form.fulfillment} onChange={e => field("fulfillment", e.target.value)}><option value="">{t("Bitte wählen", "Select")}</option>{(c.third_party?[...outcomes,"Nicht anwendbar"]:outcomes).map(o => <option key={o} value={o}>{caseText(o)}</option>)}</select></label>
       {c.third_party && evidenceRequired && <p className="lbl">{t("Für „erfüllt“ dokumentieren Sie Ihre eigene Prüfung am Nachweis. Ohne ausreichenden Beleg können Sie nachfragen oder „nicht ausreichend beurteilbar“ wählen.","For a positive finding, document your own evidence review. If evidence is insufficient, request clarification or choose “insufficient information”.")}</p>}
-      <label>{t("Feststellung", "Finding")}<textarea aria-label={t("Feststellung", "Finding")} required maxLength={4000} value={form.finding} onChange={e => field("finding", e.target.value)} /></label>
-      <label>{t("Begründung", "Rationale")}<textarea aria-label={t("Begründung", "Rationale")} required maxLength={4000} value={form.rationale} onChange={e => field("rationale", e.target.value)} /></label>
+      <label>{t("Feststellung", "Finding")}<textarea name="finding" aria-label={t("Feststellung", "Finding")} required maxLength={4000} value={form.finding} onChange={e => field("finding", e.target.value)} /></label>
+      <label>{t("Begründung", "Rationale")}<textarea name="rationale" aria-label={t("Begründung", "Rationale")} required maxLength={4000} value={form.rationale} onChange={e => field("rationale", e.target.value)} /></label>
+      {(form.review_plan!==undefined || origin) && <label>{t("Geplanter Prüfschritt", "Planned review step")}<textarea name="review_plan" maxLength={4000} value={form.review_plan??""} onChange={e=>field("review_plan",e.target.value)}/></label>}
       {origin && <fieldset><legend>{t("Zitate für den Prüfbericht", "Citations for the report")}</legend>
         {linkedRun?.claims?.map((claim, i) => <label key={i} className="check"><input type="checkbox" checked={origin.indices.includes(i)}
-          onChange={e => link({ ...origin, indices: e.target.checked ? [...origin.indices, i].sort((a,b) => a-b) : origin.indices.filter(n => n !== i) })} />
+          onChange={e => { setUndo(null);link({ ...origin, indices: e.target.checked ? [...origin.indices, i].sort((a,b) => a-b) : origin.indices.filter(n => n !== i) })}} />
           <span><strong>{sourceLabel(c, claim.source_id)}</strong><br />„{claim.quote}“</span></label>)}
-        <button type="button" className="btn q" onClick={() => link(null)}>{t("Ohne Serafin-Zitate weiterbearbeiten", "Continue without Serafin’s citations")}</button>
+        {linkedRun?.knowledge_sources?.filter(s=>s.question_id===q.id).map(s=>
+          <label key={s.key} className="check"><input type="radio" name="knowledge" checked={sourceId===s.id}
+            onChange={()=>choose(s.id)}/><span><strong>{t("Im Bericht zitieren","Cite in report")}</strong><br/>{s.label}</span></label>)}
+        {sourceId!=null && <button type="button" className="desk-link" onClick={()=>choose(null)}>{t("Fundstelle entfernen","Remove reference")}</button>}
+        <button type="button" className="btn q" onClick={() => {setUndo(null);link(null)}}>{t("Ohne Serafin-Zitate weiterbearbeiten", "Continue without Serafin’s citations")}</button>
       </fieldset>}
       {requirePlan && deviation && <Remediation review={form} field={field} />}
-      {(deviation || (requirePlan && form.fulfillment==="nicht ausreichend beurteilbar")) && <label>{deviation?t("Empfohlene Maßnahme", "Recommended action"):t("Welche Klärung oder welcher Nachweis fehlt?", "What clarification or evidence is needed?")}<textarea maxLength={4000} value={form.recommendation ?? form.measure_minimum ?? ""} onChange={e => field("recommendation", e.target.value)} /></label>}
+      {(deviation || (requirePlan && form.fulfillment==="nicht ausreichend beurteilbar")) && <label>{deviation?t("Empfohlene Maßnahme", "Recommended action"):t("Welche Klärung oder welcher Nachweis fehlt?", "What clarification or evidence is needed?")}<textarea name="recommendation" maxLength={4000} value={form.recommendation ?? form.measure_minimum ?? ""} onChange={e => field("recommendation", e.target.value)} /></label>}
       <details open={evidenceRequired || deviation || undefined}><summary>{t("Prüfung am Nachweis dokumentieren", "Document evidence review")}</summary>
         <label>{t("Prüfmethode", "Review method")}<select aria-label={t("Prüfmethode", "Review method")} value={form.method || "keine"} onChange={e => field("method", e.target.value)}><option value="keine">{t("Keine dokumentierte Prüfung", "No documented review")}</option><option value="Examine">{t("Dokumentenprüfung", "Document review")}</option><option>Interview</option></select></label>
         {checks.map(([key, title]) => <label key={key}>{caseText(title)}<input aria-label={caseText(title)} maxLength={key === "check_reference" || key === "check_limits" ? 600 : 4000} value={form[key] || ""} onChange={e => field(key, e.target.value)} /></label>)}
