@@ -1,0 +1,40 @@
+.sf-review-line{display:flex;align-items:center;gap:18px;min-width:0}
+.sf-review-line .review-toggle{min-width:0;flex:1;overflow-wrap:anywhere}
+.sf-review-line .review-toggle .chip{flex:none}
+.xp-assessment .sf-hint{max-width:90ch;color:var(--muted);font-size:14px;line-height:1.55}
+.xp-assessment .sf-direct{
+  display:inline-flex;align-items:center;gap:7px;min-height:38px;flex-shrink:0;
+  color:var(--brand-text);background:color-mix(in srgb,var(--brand) 7%,var(--panel));
+  border:1px solid color-mix(in srgb,var(--brand) 28%,var(--line));border-radius:24px;
+  padding:7px 14px;cursor:pointer;font:580 14px/1.35 Geist,sans-serif;
+  transition:background .16s ease,border-color .16s ease;
+}
+.xp-assessment .sf-direct:hover:not(:disabled){background:var(--panel);border-color:var(--brand)}
+.sf-direct:disabled{opacity:.6;cursor:default}
+.sf-direct[aria-busy=true]{cursor:progress;opacity:1}
+@media(prefers-reduced-motion:no-preference){
+ .sf-direct[aria-busy=true] svg{animation:sf-rotate 1s linear infinite}
+}
+@keyframes sf-rotate{to{transform:rotate(1turn)}}
+.xp-assessment .sf-inline{display:grid;grid-template-columns:minmax(0,1fr);margin:-4px 0 15px;gap:5px;overflow-wrap:anywhere}
+.xp-assessment .sf-inline details{border:none;margin:0;padding:0}
+.xp-assessment .sf-inline summary{display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--brand-text);font-size:14px;min-height:32px}
+.sf-inline summary::-webkit-details-marker{display:none}
+.sf-inline summary svg{flex:none}
+.sf-inline details[open] summary svg{transform:rotate(180deg)}
+.xp-assessment .sf-inline :is(fieldset,.sf-suggestion){
+  display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;padding:14px;
+  border:1px solid var(--line);border-radius:14px;background:var(--panel2);margin:7px 0 10px;
+}
+.sf-inline small{color:var(--muted)}
+.sf-inline p,.sf-inline blockquote{margin:0;white-space:pre-line}
+.sf-inline blockquote{padding-left:12px;border-left:2px solid var(--brand);margin-top:5px}
+.sf-inline button{justify-self:start}
+.sf-inline :is(textarea,select){max-width:100%;min-width:0}
+@media(max-width:760px){
+  .sf-review-line{flex-wrap:wrap;justify-content:flex-start;gap:0 12px}
+  .sf-review-line .review-toggle{flex:1 0 100%;align-items:flex-start;flex-wrap:wrap;padding-bottom:.6rem}
+  .sf-review-line .review-toggle span:first-child{min-width:0}
+  .sf-review-line .review-toggle .chip{white-space:normal;max-width:100%}
+  .sf-review-line .sf-direct{min-height:42px;margin-bottom:12px}
+}

@@ -71,8 +71,14 @@ const casePath = new RegExp(
 const writePath = new RegExp(
   "^/cases/" +
     caseId +
-    "/(?:questionnaire/(?:options|prepare)|question-requests|question-approval/K-\\d{2}-Q\\d{1,2}/(?:approve|revoke)|ai-sources/K-\\d{2}/(?:release|preview|generate)|reviews|assistant/K-\\d{2}|gate-preview|claim|process/(?:add-junior|assign-team|reassign-team|start-assessment|send-draft|submit-senior)|pilot/ack|evidence|scope/(?:confirm-customer|customer-input|request-change)|process/(?:name-participants|fact-feedback|customer-decision)|work-items/[A-Za-z0-9-]+/(?:submit|acknowledge|verify)|tasks/[A-Za-z0-9-]+/(?:draft|submit))$",
+    "/(?:questionnaire/(?:options|prepare)|question-requests|question-approval/K-\\d{2}-Q\\d{1,2}/(?:approve|revoke)|ai-sources/K-\\d{2}/(?:release|preview|generate|draft)|reviews|assistant/K-\\d{2}|gate-preview|claim|process/(?:add-junior|assign-team|reassign-team|start-assessment|send-draft|submit-senior)|pilot/ack|evidence|scope/(?:confirm-customer|customer-input|request-change)|process/(?:name-participants|fact-feedback|customer-decision)|work-items/[A-Za-z0-9-]+/(?:submit|acknowledge|verify)|tasks/[A-Za-z0-9-]+/(?:draft|submit))$",
 );
+// Allow the 90 s model request and subsequent verification to finish before
+// the 120 s reverse-proxy deadline. Ordinary questionnaire drafts stay short.
+function caseTimeout(route: string) {
+  if (/\/ai-sources\/K-\d{2}\/(?:generate|draft)$/.test(route)) return 110_000;
+  return route.endsWith("/evidence") ? 65_000 : 15_000;
+}
 const fallbackPath = "/nis2/?arbeitsplatz=1";
 
 export function existingCaseRoutes(
@@ -150,7 +156,7 @@ export function existingCaseRoutes(
               ? new Uint8Array(req.body)
               : JSON.stringify(req.body ?? {}),
       redirect: "error",
-      signal: AbortSignal.timeout(route.endsWith("/evidence") ? 65000 : 15000),
+      signal: AbortSignal.timeout(caseTimeout(route)),
     }).catch(() => null);
   }
   app.addContentTypeParser(

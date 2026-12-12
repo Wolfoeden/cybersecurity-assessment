@@ -45,6 +45,7 @@ export type WorkItem = {
   id: string;
   type?: string;
   customer_note?: string;
+  customer_submitted_at?: string;
   question_text?: string;
   evidence_ids?: string[];
   requires_attachment?: boolean;
@@ -119,6 +120,8 @@ export type CaseRecord = {
   pilot_ack?: Record<string, unknown>;
   tasks?: Task[];
   evidence?: {
+    uploaded_by?: string;
+    imported_by?: string[];
     id: string;
     name: string;
     status?: string;
@@ -134,6 +137,8 @@ export type CaseRecord = {
   question_source_approvals?: Record<string, { id: string; scope_version: number; revoked_at?: string; reference: string }>;
   ai_source_releases?: { id: string; criterion_id: string; question_id?:string; evidence_id: string; excerpt: string; scope_version: number; revoked_at?: string }[];
   agent_runs?: {
+    direct_draft?: boolean; stale?: boolean; requested_by?: string; request_revision?: number;
+    direct_sources?: {id:string; question_id:string; evidence_id:string; excerpt:string}[];
     question_review?: boolean; question_id?: string; run_id: string; approval_id?: string; at: string;
     claims?: { source_id: string; statement: string; quote: string }[]; recommendation?: string;
     review_plan?: string; missing_information?: string; source_ids?: string[];
@@ -143,11 +148,11 @@ export type CaseRecord = {
       risk?: string; impact?: number; likelihood?: number; finding_verification?: string;
       finding_target_date?: string;
     };
-    knowledge_sources?: {id:number; key:string; label:string; question_id:string}[];
+    knowledge_sources?: {id:number; key:string; label:string; question_id:string;source_id?:string}[];
   }[];
   question_review_drafts?: Record<string, QuestionReview>;
   ai_evaluations?: Record<string, {
-    stale: boolean; scope_version: number; run_id: string; missing_training_refs?: string[];
+    stale: boolean; scope_version: number; run_id: string;
     questions: { id: string; observation: string; gap?: string; citations: { key: string; ref: string; chunk_id?: number }[] }[];
   }>;
   fact_feedback?: { message?: string; confirmed?: boolean; corrections?: { title: string; proposed: string }[] }[];

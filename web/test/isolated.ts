@@ -23,6 +23,7 @@ try {
   await import("./assessor-browser.ts");
   await import("./question-review-browser.ts");
   await import("./serafin-senior-browser.ts");
+  await import("./evidence-preview-browser.ts");
   await import("./invoice-browser.ts");
 } finally {
   await app.close();
