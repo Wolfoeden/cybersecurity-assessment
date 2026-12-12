@@ -6,7 +6,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/start.ts",
     "seed": "tsx server/seed.ts",
-    "test": "tsx --test test/workflow.test.ts test/entry.test.ts test/cardano.test.ts test/tabs.test.ts test/catalog.test.ts test/catalog-report.test.ts test/projects.test.ts test/invoice-document.test.ts test/invoices.test.ts test/third-party.test.ts test/third-party-summary.test.ts",
+    "test": "tsx --test test/workflow.test.ts test/entry.test.ts test/cardano.test.ts test/tabs.test.ts test/catalog.test.ts test/catalog-report.test.ts test/projects.test.ts test/invoice-document.test.ts test/invoices.test.ts test/third-party.test.ts test/third-party-summary.test.ts test/serafin-transport.test.ts",
     "test:e2e": "tsx test/isolated.ts",
     "test:browser": "tsx test/browser.ts"
   },

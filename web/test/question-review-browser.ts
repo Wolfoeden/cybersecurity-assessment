@@ -56,11 +56,11 @@ try {
   for (const n of [1, 2]) {
     if (n === 2) await page.locator(".review-toggle").nth(1).click();
     const sheet = page.locator(".assessment-question:visible");
-    await sheet.getByText(n === 1 ? "Geschäftsleitung" : "Benennung offen", { exact: true }).waitFor();
+    await sheet.locator("section").first().getByText(n === 1 ? "Geschäftsleitung" : "Benennung offen", { exact: true }).waitFor();
     assert.equal(await sheet.getByText("Leitlinie.pdf").count(), n === 1 ? 1 : 0);
     assert.equal(await sheet.getByText("Protokoll Abschnitt 2", { exact: true }).count(), n === 1 ? 1 : 0);
     if (n === 1) await sheet.getByRole("checkbox", { name: /Protokoll Abschnitt 2/ }).check();
-    else await sheet.getByText(/Für diese Frage fehlt ein TÜV-Zitat/).waitFor();
+    else assert.equal(await sheet.getByText(/TÜV-Zitat/).count(),0);
     await sheet.getByText("Auszug " + n, { exact: true }).waitFor();
     await sheet.getByRole("button", { name: "Im Bericht zitieren" }).click();
     await sheet.getByLabel("Ergebnis", { exact: true }).selectOption("nicht ausreichend beurteilbar");

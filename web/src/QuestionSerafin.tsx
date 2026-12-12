@@ -1,3 +1,4 @@
+import { citationText, knowledgeTitle, trainingLabel } from "./knowledgeLabels";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Check, Sparkles } from "lucide-react";
 import { DeskDialog } from "./DeskActions";
@@ -52,7 +53,7 @@ function PreviewContent({request,record}:{request:Preview["request"];record:Case
     </section>)}
     <section className="sf-quote"><strong>{t("Wissensbasis","Knowledge base")}</strong>
       {input.knowledge?.length?input.knowledge.map(k=><div key={k.key}>
-        <p>{k.source_title} · {k.ref} · {t("Seite","Page")} {k.page}</p>
+        <p>{knowledgeTitle(k)}</p>
         <small>{k.heading}</small>
         {k.text?<p>{k.text}</p>:<small> · {t("Nur Quellenangaben","Reference only")}</small>}
       </div>):<p>{t("Keine passende Fundstelle. Es wird kein Wissenstext übermittelt.","No matching reference. No knowledge text will be sent.")}</p>}
@@ -71,11 +72,13 @@ export function QuestionSerafin(props: Props) {
   const grant = c.question_source_approvals?.[question.id];
   const approval = grant && grant.scope_version === c.scope_version && !grant.revoked_at ? grant : undefined;
   const run = approval && c.agent_runs?.findLast(r => r.question_review && r.question_id === question.id &&
-    r.approval_id === approval.id && (r.scope_version === undefined || r.scope_version === c.scope_version));
+    !r.direct_draft && r.approval_id === approval.id && (r.scope_version === undefined || r.scope_version === c.scope_version));
   return <>
     <button type="button" className="btn sf-trigger" aria-haspopup="dialog" onClick={()=>toggle(true)}>
       <Sparkles size={16} aria-hidden="true"/>
-      {run ? t("Serafins Entwurf", "Serafin’s draft") : t("Mit Serafin bewerten", "Review with Serafin")}
+      {run ? t("Bisherigen Entwurf ansehen", "View earlier draft") : result.viewer.case_role==="senior"
+        ? (approval?t("Junior-Freigabe verwalten","Manage junior approval"):t("Für Junior freigeben","Approve for junior"))
+        : t("Mit Serafin bewerten", "Review with Serafin")}
     </button>
     {open && <Session {...props} approval={approval} run={run} close={()=>toggle(false)} />}
   </>;
@@ -150,7 +153,7 @@ function Session({result,endpoint,update,criterion,question,note,answer,editRun,
   function reset(){
     fail("");show(null);change("choose");check(false);overwrite(false);
   }
-  const trusted = run?.knowledge_sources?.filter(s=>s.question_id===id)??[];
+  const trusted = run?.knowledge_sources?.filter(s=>s.question_id===id && !trainingLabel(s.label))??[];
   const different = !!status && status!==run?.recommendation;
   const documentId = "sf-permission-"+id;
   return <DeskDialog title={t("Serafin · Bewertung","Serafin · Review")} close={close} busy={busy} wide>
@@ -236,7 +239,7 @@ function Session({result,endpoint,update,criterion,question,note,answer,editRun,
           {run.claims?.map((claim,i)=><div key={i}><small>{sourceLabel(c,claim.source_id)}</small><blockquote>„{claim.quote}“</blockquote>{!run.draft&&<p>{claim.statement}</p>}</div>)}
           {!run.claims?.length&&<p>{t("Keine bestätigbare Textstelle.","No verifiable quote.")}</p>}
           <strong>{t("Fachliche Grundlage","Knowledge references")}</strong>
-          {trusted.length?trusted.map(s=><p key={s.key}>{s.label}</p>):<p>{t("Keine Fundstelle aus der Wissensbasis im Entwurf.","No knowledge reference in this draft.")}</p>}
+          {trusted.length?trusted.map(s=><p key={s.key}>{citationText(s.label)}</p>):<p>{t("Keine Fundstelle aus der Wissensbasis im Entwurf.","No knowledge reference in this draft.")}</p>}
         </div>
         {hasReview&&<label className="check"><input type="checkbox" checked={replace} onChange={e=>overwrite(e.target.checked)}/>{t("Vorhandene Entwurfsfelder ersetzen","Replace existing draft fields")}</label>}
         {different&&!replace&&<small>{t("Ihr Ergebnis weicht ab. Vergleichen Sie beide Bewertungen vor dem Ersetzen.","Your result differs. Compare both reviews before replacing yours.")}</small>}
@@ -251,9 +254,9 @@ function Session({result,endpoint,update,criterion,question,note,answer,editRun,
     </div>
   </DeskDialog>;
 }
-export function sourceLabel(c: CaseRecord, id: string) {
+export function sourceLabel(c: CaseRecord, id: string, run?:QuestionRun) {
   if (id === "KUNDENANTWORT") return t("Kundenantwort", "Customer answer");
   if (id === "RUECKMELDUNG") return t("Kundenrückmeldung", "Customer feedback");
-  const source = c.ai_source_releases?.find(s => s.id === id);
+  const source = run?.direct_sources?.find(s => s.id===id && s.question_id===run.question_id) ?? c.ai_source_releases?.find(s => s.id === id);
   return c.evidence?.find(e => e.id === source?.evidence_id)?.name ?? source?.evidence_id ?? id;
 }

@@ -1,0 +1,26 @@
+.xp-assessment .ev-preview.block {
+  min-width: 0;
+  grid-template-columns: minmax(0,1fr);
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.ev-preview + .ev-preview { margin-top: 16px; }
+.ev-preview small { color: var(--muted); line-height: 1.45; font-size: 13px; }
+.ev-preview .ev-text {
+  background: var(--panel2);
+  border-left: 2px solid var(--line2);
+  padding: 10px 14px;
+  border-radius: 0 10px 10px 0;
+  line-height: 1.55;
+  font-size: 15px;
+  white-space: pre-wrap;
+}
+.ev-text small { display: block; font-weight: 580; margin-bottom: 4px; }
+.ev-text .ev-expanded { overflow: auto; max-height: min(45dvh, 30rem); }
+.ev-preview .ev-actions { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.xp-assessment .ev-preview .desk-link { display: inline-flex; gap: 5px; font-size: 14px; min-height: 34px; text-align: left; }
+.ev-preview .desk-link svg { flex: none; }
+.ev-preview [role=alert] { color: var(--danger, var(--ink)); }
+@media (max-width: 580px) {
+  .xp-assessment .ev-preview .desk-link { min-height: 42px; }
+}
