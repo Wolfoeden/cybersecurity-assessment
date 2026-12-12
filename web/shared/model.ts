@@ -2,6 +2,10 @@ export const options = ["Umgesetzt", "Teilweise umgesetzt", "Offen"] as const;
 export type Rating = "Erfüllt" | "Teilweise erfüllt" | "Offen";
 export const ratings: Rating[] = ["Erfüllt", "Teilweise erfüllt", "Offen"];
 export interface Question {
+  code?: string;
+  type?: string;
+  options?: {key:string;label:string}[];
+  condition?: {question_id:string;any_of:string[]};
   id: string;
   title: string;
   topic: string;
@@ -69,7 +73,7 @@ export interface CaseView {
   name: string;
   status: "draft" | "submitted" | "released";
   revision: number;
-  profile: typeof profile;
+  profile: { version:string; scope:string; questions:Question[] };
   answers: Record<string, Answer>;
   reviews: Record<string, Review>;
   senior: string;

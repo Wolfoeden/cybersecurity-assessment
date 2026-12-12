@@ -22,6 +22,7 @@ function App() {
     [c, set] = useState<CaseView | null>(null),
     [cases, list] = useState<{ id: string; name: string }[]>([]);
   const [existingMode, setExistingMode] = useState(false);
+  const [canAssess, setCanAssess] = useState(false);
   const [ready, done] = useState(false), [error, fail] = useState("");
   const prefs = usePreferences();
   const [initial] = useState(() => new URLSearchParams(location.search));
@@ -125,7 +126,7 @@ function App() {
     <div className="xp-shell xp-assessment">
       <WorkspaceHeader logo={<Wordmark/>} role={area} prefs={prefs} surface="assessments"
         name={user?.name} tab={user?.existingCases ? tabId() : null}
-        accountOnly={!user?.existingCases} onLogout={logout}/>
+        accountOnly={!user?.existingCases} canAssess={canAssess} onLogout={logout}/>
       <main className="xp-content">
         <div id="case-navigation" />
         {error && <p role="alert">{error}</p>}
@@ -180,7 +181,7 @@ function App() {
             </button>
           </form>
         ) : user.existingCases ? (
-          <ExistingCases account={user.id} workspace={workspace} onWorkspace={setArea} />
+          <ExistingCases account={user.id} workspace={workspace} onWorkspace={setArea} onAccess={setCanAssess} />
         ) : !c ? (
           <section className="card sheet">
             <h1>{t("Ihre Fälle", "Your cases")}</h1>

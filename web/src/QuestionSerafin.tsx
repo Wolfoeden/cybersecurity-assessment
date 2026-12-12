@@ -54,12 +54,12 @@ export function QuestionSerafin({ result, endpoint, update, criterion, question,
       {approved && run.approval_id === grant.id && <button className="btn q" onClick={() => editRun(run)}>
         {hasReview ? t("Bewertungsfelder mit Serafins Entwurf befüllen", "Fill review fields with Serafin’s draft") : t("Entwurf bearbeiten", "Edit draft")}</button>}
     </div>}
-    {role === "senior" && (approved ? <div className="block"><p>{t("Diese Frage ist für den zugeordneten Junior freigegeben. Aktenzeichen ·", "The junior consultant can now review this question with Serafin. Reference ·")} {grant.reference}</p>
+    {role === "senior" && (approved ? <div className="block"><p>{t("Diese Frage ist für den zugeordneten Junior freigegeben. Aktenzeichen ·", "The junior assessor can now review this question with Serafin. Reference ·")} {grant.reference}</p>
       <button className="btn q" disabled={busy} onClick={refresh}>{t("Entwurfsstand aktualisieren", "Refresh draft")}</button>
       <button className="btn q" disabled={busy} onClick={() => perform(async () => { update(await api<CaseResult>(url("/question-approval/" + id + "/revoke"), "POST", { expected_revision: c.revision })); })}>{t("Freigabe widerrufen", "Revoke approval")}</button></div> :
       <form className="form" onSubmit={e => { e.preventDefault(); void perform(async () => { update(await api<CaseResult>(url("/question-approval/" + id + "/approve"), "POST",
         { expected_revision: c.revision, checked: true, reference })); }); }}>
-        <p>{t("Der Junior darf die Kundenantwort, eine Rückmeldung und einen ausgewählten Nachweisauszug dieser Frage nach eigener Prüfung an OpenAI senden.", "After reviewing the data, the junior consultant may send the customer’s answer, a reply and one selected evidence excerpt for this question to OpenAI.")}</p>
+        <p>{t("Der Junior darf die Kundenantwort, eine Rückmeldung und einen ausgewählten Nachweisauszug dieser Frage nach eigener Prüfung an OpenAI senden.", "After reviewing the data, the junior assessor may send the customer’s answer, a reply and one selected evidence excerpt for this question to OpenAI.")}</p>
         <label>{t("Aktenzeichen der dokumentierten Berechtigung", "Reference for documented permission")}<input required minLength={3} maxLength={120} value={reference} onChange={e => ref(e.target.value)} /></label>
         <button className="btn p" disabled={busy}>{t("Diese Frage für OpenAI freigeben", "Approve this question for OpenAI")}</button>
       </form>)}

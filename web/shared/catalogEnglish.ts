@@ -1,6 +1,8 @@
 // Fixed texts from the XPORTAL criteria and question catalogues. Case data can
 // contain several versions of a question with the same ID. Only exact source
 // strings are eligible for translation, never an ID alone.
+import { thirdPartyEnglish } from "./thirdPartyEnglish";
+
 type Translation = readonly [german: string, english: string];
 
 const questions: Translation[] = [
@@ -970,6 +972,7 @@ const labels: Translation[] = [
 ];
 
 export const englishCatalog: ReadonlyMap<string, string> = new Map([
+  ...thirdPartyEnglish,
   ...questions,
   ...labels,
 ]);

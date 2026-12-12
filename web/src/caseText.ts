@@ -2,6 +2,7 @@ import { t } from "./locale";
 
 // Presentation only. Keep the original API values for edits, comparisons and form submissions.
 const labels = new Map<string, string>([
+  ["Junior-Prüfer", "Junior assessor"],
   ["Anfrage", "Request"],
   ["Prüfumfang", "Scope"],
   ["Fragen", "Questions"],
@@ -109,5 +110,6 @@ const labels = new Map<string, string>([
 
 export function caseText(value?: string | null) {
   if (!value) return "";
+  if (value === "Consultant" || value === "Junior Consultant") return t("Junior-Prüfer","Junior assessor");
   return t(value, labels.get(value) ?? value);
 }

@@ -43,7 +43,7 @@ test("Cardano confirmation binds delivery, fee and exact PDF bytes to the case",
   const cases: CaseApi = async <T>(_req: unknown, path: string) => {
     if (path.endsWith("gate-preview")) return { revision: 1, preview_token: "test" } as T;
     if (path.endsWith("deliver-report")) { step = "bericht_uebermittelt"; deliveries++; }
-    return { case: { id, process: { step }, reports: [{ id: version }], revision: 1 }, viewer: { case_role: role } } as T;
+    return { case: { id, tenant_id:"tenant_a", process: { step }, reports: [{ id: version }], revision: 1 }, viewer: { tenant_id:"tenant_a",case_role: role } } as T;
   };
   assessorRoutes(app, db, cases);
   feeRoutes(app, db, cases);

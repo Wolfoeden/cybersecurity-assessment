@@ -16,6 +16,7 @@ import {
   emptyAnswer,
   options,
   type Answer,
+  type Question,
   type CaseView,
 } from "../shared/model";
 import { api, message } from "./api";
@@ -31,6 +32,33 @@ export interface QuestionnaireConsent {
   text: string;
   accept: () => Promise<void>;
 }
+const notApplicable = "Nicht anwendbar";
+const unknown = "Unbekannt";
+function relevant(c:CaseView, edited?:{id:string;value:Answer}) {
+  return c.profile.questions.filter(q=>{
+    const rule=q.condition;
+    if(!rule)return true;
+    const source=c.profile.questions.find(v=>v.id===rule.question_id);
+    const answer=edited && edited.id===rule.question_id ? edited.value : c.answers[rule.question_id];
+    const value=answer?.choice;
+    if(!value)return false;
+    const key=source?.options?.find(o=>o.label===value)?.key;
+    return rule.any_of.includes(value) || (!!key && rule.any_of.includes(key));
+  });
+}
+function answeredQuestion(q:Question,answer?:Answer) {
+  return !!answer?.choice && !(q.options?.length && answer.choice===notApplicable && (answer.note||"").trim().length<8);
+}
+function pick(q:Question, previous:string, label:string){
+  if(q.type!=="MULTI_CHOICE" || !q.options?.length || [notApplicable,unknown].includes(label))return label;
+  const exclusive=q.code==="A6.2.3" ? q.options.find(o=>o.key==="3")?.label : undefined;
+  const selected=new Set(previous.split(" | "));
+  if(exclusive===label)return label;
+  if(exclusive)selected.delete(exclusive);
+  if(selected.has(label))selected.delete(label);else selected.add(label);
+  return q.options.filter(o=>selected.has(o.label)).map(o=>o.label).join(" | ");
+}
+
 export function Questionnaire({
   startAtQuestion = false, c,
   update,
@@ -43,12 +71,12 @@ export function Questionnaire({
   persistence?: QuestionnairePersistence;
   consent?: QuestionnaireConsent;
 }) {
-  const questions = c.profile.questions;
-  const firstOpen = questions.findIndex((q) => !c.answers[q.id]?.choice);
+  const savedQuestions = relevant(c);
+  const firstOpen = savedQuestions.findIndex(q=>!answeredQuestion(q,c.answers[q.id]));
   const [index, pos] = useState(Math.max(firstOpen, 0)),
     [page, show] = useState<Page>(startAtQuestion && !consent ? "question" : "welcome");
   const [draft, setDraft] = useState<Answer>(
-    c.answers[questions[index].id] || emptyAnswer(),
+    c.answers[savedQuestions[index].id] || emptyAnswer(),
   );
   const [status, setStatus] = useState(""),
     [error, setError] = useState(""),
@@ -74,8 +102,12 @@ export function Questionnaire({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [status]);
-  const q = questions[index],
-    answered = questions.filter((q) => c.answers[q.id]?.choice).length;
+  const q=savedQuestions[index] ?? savedQuestions[0];
+  const questions=page==="question" ? relevant(c,{id:q.id,value:draft}) : savedQuestions;
+  const complete=(v:Question)=>answeredQuestion(v,c.answers[v.id]);
+  const answered=questions.filter(complete).length;
+  const custom=q?.options?.length ? [...q.options.map(o=>o.label),unknown,notApplicable] : null;
+  const selected=draft.choice.split(" | ");
   function save(key: string, value: Answer) {
     const n = ++sequence.current;
     const task = queue.current.then(async () => {
@@ -110,6 +142,10 @@ export function Questionnaire({
     setDraft(value);
     setStatus("Wird gespeichert …");
     clearTimeout(timer.current);
+    if(q.options?.length && value.choice===notApplicable && !answeredQuestion(q,value)){
+      setStatus(t("Begründung fehlt","Explanation required"));
+      return;
+    }
     timer.current = setTimeout(() => {
       void save(q.id, value).catch(() => {});
     }, 350);
@@ -186,7 +222,7 @@ export function Questionnaire({
       <div className="bars" aria-hidden="true">
         {topics.map((topic) => {
           const set = questions.filter((v) => v.topic === topic);
-          const done = set.filter((v) => c.answers[v.id]?.choice).length;
+          const done = set.filter(complete).length;
           const here = page === "question" && q.topic === topic;
           return (
             <i
@@ -252,10 +288,10 @@ export function Questionnaire({
                 {questions.map((v, i) => (
                   <div className="summaryrow" key={v.id}>
                     <div>
-                      <span className="lbl mono">{v.id}</span>
+                      <span className="lbl mono">{v.code || v.id}</span>
                       <strong>{catalog(v.title)}</strong>
                       <p>
-                        {catalog(caseText(c.answers[v.id]?.choice)) || t("Offen", "Open")} ·{" "}
+                        {(c.answers[v.id]?.choice||"").split(" | ").map(x=>catalog(caseText(x))).join(" · ") || t("Offen", "Open")} ·{" "}
                         {c.answers[v.id]?.evidence?.name ||
                           t("Kein Nachweis angefügt", "No evidence attached")}
                       </p>
@@ -293,7 +329,7 @@ export function Questionnaire({
           ) : (
             <>
               <div className="pillrow">
-                <span className="chip mute mono">{q.id}</span>
+                <span className="chip mute mono">{q.code || q.id}</span>
                 {q.source && <span className="chip mute">{catalog(q.source)}</span>}
                 <span className="spacer" />
                 {!persistence && (
@@ -310,21 +346,24 @@ export function Questionnaire({
               <h1 className="question">{catalog(q.title)}</h1>
               <fieldset disabled={busy}>
                 <legend className="sr">{t("Antwort wählen", "Select an answer")}</legend>
-                {(persistence?.choices ?? options).map((s, i) => (
+                {q.type==="MULTI_CHOICE" && <p className="lbl">{t("Mehrere Antworten möglich", "Select all that apply")}</p>}
+                {(custom ?? persistence?.choices ?? options).map((s, i) => (
                   <button
                     type="button"
-                    aria-pressed={s === draft.choice}
-                    className={"opt " + (s === draft.choice ? "sel" : "")}
+                    aria-pressed={selected.includes(s)}
+                    className={"opt " + (selected.includes(s) ? "sel" : "")}
                     key={s}
-                    onClick={() => edit({ ...draft, choice: s })}
+                    onClick={() => edit({ ...draft, choice: pick(q,draft.choice,s) })}
                   >
                     <span className="key">{String.fromCharCode(65 + i)}</span>
-                    {persistence ? caseText(s) : catalog(s)}
-                    {s === draft.choice && <Check className="end" />}
+                    {persistence ? catalog(caseText(s)) : catalog(s)}
+                    {selected.includes(s) && <Check className="end" />}
                   </button>
                 ))}
                 <label className="field">
-                  {t("Erläuterung", "Explanation")}{" "}
+                  {custom && draft.choice===notApplicable
+                    ? t("Warum trifft das nicht zu? (mindestens 8 Zeichen)", "Why is this not applicable? (at least 8 characters)")
+                    : t("Erläuterung", "Explanation")}{" "}
                   <textarea
                     maxLength={persistence ? 1600 : 2000}
                     value={draft.note}
@@ -345,7 +384,7 @@ export function Questionnaire({
                 </button>
                 <button
                   className="btn p"
-                  disabled={busy || !draft.choice}
+                  disabled={busy || !answeredQuestion(q,draft)}
                   onClick={() =>
                     act(() =>
                       index + 1 < questions.length
@@ -446,7 +485,7 @@ export function Questionnaire({
               <div className="topics">
                 {topics.map((topic) => {
                   const set = questions.filter((v) => v.topic === topic);
-                  const complete = set.every((v) => c.answers[v.id]?.choice);
+                  const complete = set.every((v) => answeredQuestion(v,c.answers[v.id]));
                   return (
                     <div
                       className={"topic" + (complete ? " done" : "")}

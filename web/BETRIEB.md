@@ -21,6 +21,23 @@ Der Senior erstellt unter „Kunden einladen“ einen Auftrag und gibt den angez
 
 Für den Betrieb mit bestehenden Fällen setzt der Dienst zusätzlich `PORTAL_CASE_BACKEND` auf die interne URL der XPORTAL-Fall-API und `PORTAL_CASE_SESSION_KEY` auf einen eigenen zufälligen 256-Bit-Schlüssel in Hex. Das neue Portal ruft die Fall-API im Kontext des bestätigten XPORTAL-Kontos auf. Fallnummern, Versionen, Rechte, Nachweise und Prüfspur bleiben in der ISMS-Datenbank. PostgreSQL im Portal hält die Anmeldung mit verschlüsselter Sitzung für den Fall-API-Aufruf. Das Prüfteam öffnet die bestehende Oberfläche über „Prüfarbeitsplatz öffnen“. Kunden bleiben bei ihren Aufgaben und den veröffentlichten Fragen im Portal. Die Nginx-Konfiguration unter `deploy/dev-portal.nginx` führt die Rückwege der Projektbörse zum XPORTAL-Backend. Das Portal kann die dort ausgestellte Sitzung auf derselben Domain nach Prüfung durch den Anmeldedienst übernehmen.
 
+## Direktstart für neue 3PA-Aufträge auf DEV
+
+1. ISMS- und Portal-Datenbank sichern und die Wiederherstellung separat prüfen. In der ISMS-Datenbank nach 0029 die Migration `deploy/ionos/isms/migrations/0030_direct_questionnaire.sql` aus XPORTAL einspielen. Sie ergänzt die Kennzeichnung für Direktaufträge und erlaubt die Übernahme eines noch nicht zugeteilten Falls während der Erhebung.
+2. In Fall-API und Portal denselben neuen `PORTAL_3PA_SIGNING_KEY` als Servergeheimnis hinterlegen. Er muss aus 32 zufälligen Bytes in Hex-Schreibweise bestehen und vom Sitzungsschlüssel unabhängig sein. Beide Serveruhren synchron halten. Die Fall-API prüft Auftrag, Preis, Mandant und Konto anhand der Signatur mit einem Zeitfenster von 60 Sekunden. Keine Schlüssel in Browser, Build oder Repository übernehmen.
+3. Zuerst die Fall-API einschließlich des versionierten Katalogs, dann das Portal mit aktualisiertem `server/schema.sql` veröffentlichen. Bestehende Fälle behalten ihren Fragenstand. Bei einem Rückbau die Annahme neuer Aufträge anhalten und bereits erstellte Direktaufträge mit einer kompatiblen Version weiterführen.
+4. Vor der ersten Beauftragung Honorar und Zahlungsmodus kontrollieren. Bei einer geänderten Preisfassung muss das Unternehmen den aktuellen Preis erneut bestätigen. Die Einstellung zur Testrechnung ersetzt keinen realen Zahlungseingang.
+5. Den Einstieg mit einem Unternehmenszugang auf Deutsch und Englisch prüfen. Ein Einzelunternehmen darf auch Angestellte haben. Die tatsächliche Teamgröße, die erbrachte Leistung und der Schutzbedarf steuern die Auswahl. Nach Bestätigung muss der Fragebogen sofort nutzbar sein, auch ohne zugeteilten Senior.
+6. Im getrennten Senior-Konto Übernahme, Auswahlgründe, Antworten und Nachweise prüfen. Der Entwurf geht zum Faktencheck an das Unternehmen. Eine Bestätigung ohne Anmerkungen führt direkt zur Entscheidung des Seniors. Mit Korrekturen bleibt die Überarbeitung erforderlich. Freigabe, Wallet-Signatur und Zustellung separat prüfen. Der Bericht ist vor Zahlung einsehbar. Nur der PDF-Download erfordert zusätzlich die bestätigte Zahlung.
+
+### Abnahme von 3PA Version 2
+
+Bei neuen Aufträgen müssen Unternehmen jeder Größe Angaben zu Verarbeitungsorten, Unterauftragnehmern, KI, Cloud, Datensicherung und Betriebsumgebung machen (P0.6, P0.7, P0.8, P0.11, P0.12 und SD.3.2). Bei ungeklärten Angaben bleiben die betroffenen Fragen zur Prüfung offen. SD.3.2 wird schon im Einstieg beantwortet. Einen laufenden Fall mit seinem gespeicherten Fragenstand weiterführen.
+
+Im Senior-Konto unter „Nachweise“ die Zuordnung zur Einzelfrage prüfen. Im Reiter „Bericht“ die Befunde, Maßnahmen, Fristen und offenen Punkte mit den Einzelbewertungen vergleichen. Der erste Klick auf „Bericht freigeben“ öffnet den Dialog. Abbrechen muss ohne Signatur und Versand möglich sein.
+
+Für die gemeinsame Prüfspur zuerst die Fall-API mit dem Berechtigungskontext `access` veröffentlichen. Das Portal legt beim Start über `server/schema.sql` die zusätzliche Tabelle `portal_report_access` an. Die erforderlichen Datenbankrechte vor dem Start prüfen. Danach Download anfordern und im Verlauf die Ereignisse `portal.pdf.requested` und `portal.pdf.sent` kontrollieren. Das zweite Ereignis dokumentiert das Ende der Antwort auf dem Server. Ob der Empfänger die Datei gespeichert hat, ist daraus nicht ersichtlich. Vor Einführung der Protokollierung erfolgte Downloads lassen sich daraus nicht rekonstruieren.
+
 ## Ablauf bei bestehenden Fällen (Stand 11.12.2026)
 
 1. Der Kunde stellt eine Anfrage.
@@ -35,7 +52,26 @@ Für den Betrieb mit bestehenden Fällen setzt der Dienst zusätzlich `PORTAL_CA
 | `PORTAL_FEE_ADDRESS` | Preprod-Adresse, die das Honorar empfängt | die am 11.12.2026 benannte Adresse im Code |
 | `PORTAL_FEE_ADA` | Honorar in tADA | 1000 |
 
-Für Mainnet `PORTAL_FEE_ADDRESS` neu setzen.
+Die Wallet-Überweisung unterstützt Cardano Preprod. Ein Wechsel der Adresse allein aktiviert keinen Mainnet-Zahlungsweg.
+
+## Alternative Zahlung auf Rechnung
+
+Der Rechnungsweg gilt für die Prüfberichte der Fall-API. Das Datenbankschema wird in `server/schema.sql` angelegt. Vor dem ersten Start das vorhandene Portal-PostgreSQL sichern und die neuen Tabellen und die Sequenz in einer Testdatenbank prüfen. Die Rechnungs-PDF enthält personenbezogene Angaben. Zugriff und Aufbewahrung von Datenbank und Sicherungen entsprechend beschränken.
+
+| Servervariable | Zweck |
+| --- | --- |
+| `PORTAL_INVOICE_MODE` | Fehlend oder `off` belässt den Preprod-Ablauf. `test` bietet Testrechnung und Preprod an. `live` erlaubt für neue Zahlungen ausschließlich EUR-Rechnungen. |
+| `PORTAL_INVOICE_NET_CENTS`, `PORTAL_INVOICE_VAT_BPS`, `PORTAL_INVOICE_DAYS` | Nettopreis in Cent, Steuersatz in Basispunkten, Zahlungsziel in Tagen. Auch im Test erforderlich. |
+| `PORTAL_INVOICE_TAX_NOTE` | Steuerlicher Hinweis, bei Steuersatz null erforderlich. |
+| `PORTAL_INVOICE_SELLER`, `PORTAL_INVOICE_ADDRESS`, `PORTAL_INVOICE_TAX_ID` | Vollständiger Name des Ausstellers, bis zu vier Adresszeilen (Trenner `\n`) und Steuerkennung. |
+| `PORTAL_INVOICE_BANK`, `PORTAL_INVOICE_IBAN`, `PORTAL_INVOICE_EMAIL` | Bankname, validierte Empfänger-IBAN und Kontakt des Ausstellers. Nur in der geschützten Serverkonfiguration setzen. |
+
+Im Test ersetzt der Server die Ausstellerdaten einschließlich IBAN durch Testwerte. Es fließt kein Geld. Preise und Steuerangaben vor der ersten echten Rechnung fachlich freigeben. Die Ausgabe ist eine PDF, kein strukturierter Rechnungsdatensatz. Separate Datenbanken für Test und Echtbetrieb verwenden. Während aktiver Aufträge Preis und Modus nicht ändern. Testbuchungen schalten im Echtbetrieb keinen Bericht frei.
+
+1. Nach Freigabe und Übermittlung des Berichts wählt das Unternehmen im Auftrag die Rechnung, prüft Empfänger, Anschrift und Gesamtbetrag und stimmt der PDF zu. Die ausgestellte Rechnung bleibt dem Auftrag fest zugeordnet. Ein späterer Wechsel zur Wallet ist ausgeschlossen.
+2. Unter **Prüfwerkzeug → Administration → Rechnungen und Zahlungseingänge** die Rechnungsnummer suchen. Den vollständigen Zahlungseingang auf dem Konto prüfen. Erfassten Betrag, Buchungsdatum und eindeutige Bankreferenz abgleichen und bestätigen. Der Server speichert einen Hash der Referenz. Eine erneute Buchung derselben Referenz sowie die Bestätigung eigener Rechnungen werden abgewiesen.
+3. Das Unternehmen kann den Status aktualisieren und die zugehörige Berichtsversion herunterladen. Die Nummer selbst gibt keinen Zugriff. Teilzahlungen, Storno und Neuausstellung werden nicht automatisch verarbeitet.
+
 
 ## Öffentlicher Nachweis auf Cardano Preprod
 

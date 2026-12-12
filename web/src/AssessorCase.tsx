@@ -1,9 +1,11 @@
+import { FeeLabel } from "./Invoices";
 import { catalog } from "./catalog";
 import { ReportFinding } from "./ReportFinding";
 import { caseText } from "./caseText";
 import { t } from "./locale";
 import React, { useEffect, useState } from "react";
 import {
+  LayoutDashboard, ListChecks, Files, History, BookOpen,
   ArrowRight,
   Check,
   Clock,
@@ -18,6 +20,11 @@ import {
   type AssessorTab,
 } from "./AssessorDetails";
 import { QuestionReviews } from "./QuestionReviews";
+import { DeskActions, DeskDialog, DeskSlot } from "./DeskActions";
+import { CaseEvidence } from "./CaseEvidence";
+import { ReportSummary } from "./ReportSummary";
+import "./review-desk.css";
+import { ThirdPartyOverview } from "./ThirdPartyOverview";
 import { CaseOverview } from "./CaseOverview";
 import { waiting } from "./QuestionRequests";
 import { AssessorReport } from "./AssessorReport";
@@ -104,6 +111,8 @@ export function AssessorCase({
   workspace: () => void;
 }) {
   const c = result.case as Staff;
+  const [actionHost, actions] = useState<HTMLDivElement|null>(null);
+  const bar=React.useRef<HTMLDivElement>(null);
   const [focusQuestion, focus] = useState<{ id: string } | null>(null);
   const state = stateOf(c);
   const [busy, lock] = useState(false),
@@ -147,7 +156,16 @@ export function AssessorCase({
     return () => { active = false; clearInterval(id); };
   }, [state, c.id, c.revision]);
 
-  const phase = phaseOf(state);
+  const direct=!!c.third_party;
+  useEffect(()=>{
+    if (tab!=="Bewertung" && bar.current && bar.current.getBoundingClientRect().top<=1)
+      bar.current.scrollIntoView({block:"start"});
+  },[tab]);
+  const phase=direct?Math.max(0,phaseOf(state)-2):phaseOf(state);
+  const phases=PHASES;
+  const tabs:readonly AssessorTab[]=direct ? ["Übersicht","Bewertung","Nachweise","Bericht","Prüfspur"] : assessorTabs;
+  const icons={Übersicht:LayoutDashboard, Bewertung:ListChecks, Nachweise:Files, Bericht:FileText, Prüfspur:History, Fragen:BookOpen};
+  const goToQuestion=(id:string)=>{focus({id});selectTab("Bewertung")};
   const status = (
     <>
       {error && <p role="alert">{error}</p>}
@@ -185,24 +203,26 @@ export function AssessorCase({
                       ? { mine: false, text: t("Bericht wurde übermittelt", "Report sent") }
                       : { mine: false, text: t("Auftrag gestoppt", "Assessment stopped") };
   return (
-    <>
-      <div className="pagehead">
+    <DeskSlot.Provider value={actionHost}>
+      <div className={direct?"desk-title":"pagehead"}>
         <div>
           <span className="lbl">
-            {t("Prüfauftrag ·", "Assessment ·")} <span className="mono">{c.id}</span>
+            {direct?t("Third-Party-Assessment ·","Third-party assessment ·"):t("Prüfauftrag ·", "Assessment ·")} <span className="mono">{c.id}</span>
           </span>
           <h1>{c.client || c.name || t("Prüfauftrag", "Assessment")}</h1>
+          {direct ? null :
           <div className="pillrow">
             {(c.services ?? []).map((s) => (
               <span className="chip mute" key={catalog(caseText(s))}>
                 {catalog(caseText(s))}
               </span>
             ))}
-          </div>
+          </div>}
         </div>
+        {direct && <span className="desk-role"><UserRound size={16}/>{senior?t("Senior-Prüfer","Senior assessor"):result.viewer.case_role==="junior"?t("Junior-Prüfer","Junior assessor"):t("Administration","Administration")}</span>}
       </div>
-      <ol className="phasebar" aria-label={t("Ablauf", "Progress")}>
-        {PHASES.map((p, i) => (
+      {!direct && <ol className="phasebar" aria-label={t("Ablauf", "Progress")}>
+        {phases.map((p, i) => (
           <li
             key={caseText(p)}
             className={i < phase ? "done" : i === phase ? "now" : ""}
@@ -212,21 +232,26 @@ export function AssessorCase({
             <span>{caseText(p)}</span>
           </li>
         ))}
-      </ol>
-      <nav className="assessor-tabs" aria-label={t("Fallbereiche", "Case sections")}>
-        {assessorTabs.map((item) => (
+      </ol>}
+      <div className={direct?"desk-bar":"legacy-case-bar"} ref={bar}>
+      <nav className={direct?"desk-tabs":"assessor-tabs"} aria-label={t("Fallbereiche", "Case sections")}>
+        {tabs.map((item) => (
           <button
             type="button"
             className="btn q"
-            key={caseText(item)}
+            key={item}
             aria-current={tab === item ? "page" : undefined}
-            onClick={() => selectTab(item)}
+            onClick={() => {if(item==="Bewertung")focus(null);selectTab(item)}}
           >
-            {caseText(item)}
+            {direct && React.createElement(icons[item],{size:18,"aria-hidden":true})}
+            {direct && item==="Bewertung"?t("Antworten prüfen","Review answers"):caseText(item)}
+            {direct && item==="Nachweise" && <span aria-hidden="true">{c.evidence?.length??0}</span>}
           </button>
         ))}
       </nav>
-      <div className={"card nextstep" + (next.mine ? "" : " wait")}>
+      <div className="desk-actions" ref={actions}/>
+      </div>
+      {!direct && <div className={"card nextstep" + (next.mine ? "" : " wait")}>
         <span className="dot">{next.mine ? <UserRound /> : <Clock />}</span>
         <div>
           <span className="lbl">
@@ -234,7 +259,13 @@ export function AssessorCase({
           </span>
           <strong>{next.text}</strong>
         </div>
-      </div>
+      </div>}
+      {direct && tab==="Übersicht" ? <>
+        <ThirdPartyOverview c={c} senior={senior} review={goToQuestion} evidence={()=>selectTab("Nachweise")}
+          team={<AssessorTeam result={result} endpoint={endpoint} setResult={setResult} />}
+          report={()=>selectTab("Bericht")} />
+        {status}
+      </> : direct && tab==="Nachweise" ? <CaseEvidence c={c} endpoint={endpoint} review={goToQuestion}/> : <>
       {tab === "Übersicht" && <CaseOverview c={c} open={id => { focus({ id }); selectTab("Bewertung"); }} />}
       {tab === "Bewertung" || tab === "Übersicht" && state === "review" && c.process?.step !== "ueberarbeitung" ? (
         <QuestionReviews result={result} endpoint={endpoint} update={setResult} focus={focusQuestion} report={() => selectTab("Bericht")} />
@@ -351,14 +382,15 @@ export function AssessorCase({
           </aside>
         </div>
       )}
-      {tab === "Übersicht" && (
+      </>}
+      {tab === "Übersicht" && !direct && (
         <AssessorTeam
           result={result}
           endpoint={endpoint}
           setResult={setResult}
         />
       )}
-    </>
+    </DeskSlot.Provider>
   );
 }
 
@@ -539,7 +571,7 @@ function OfferForm({
                   </details>))}
               </>}
           </section>
-          {fee?.enabled && <p>{t("Honorar ·", "Fee ·")} {fee.ada.toLocaleString(t("de-DE", "en-GB"))} {t("tADA beim PDF-Download", "tADA on PDF download")}</p>}
+          {fee?.enabled && <p>{t("Honorar ·", "Fee ·")} <FeeLabel fee={fee}/> {t("beim PDF-Download", "on PDF download")}</p>}
           <details open={hasFeedback || undefined}><summary>{hasFeedback ? t("Offene Rückfrage beantworten", "Answer the open question") : t("Nachricht an den Kunden ergänzen", "Add a message for the customer")}</summary><label>
             {t("Nachricht an den Kunden", "Message for the customer")}
             <textarea
@@ -594,11 +626,15 @@ function Release({
 }) {
   const [anchor, setAnchor] = useState<Anchor["report"]>(null);
   const [wallet, pick] = useState("");
+  const [panel,showPanel]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [readError,setReadError]=useState("");
   const step = c.process?.step;
   const read = () =>
     api<Anchor>(endpoint("/release/" + c.id)).then((v) => setAnchor(v.report));
   useEffect(() => {
-    void read().catch(() => {});
+    setLoading(true);
+    void read().catch(e=>setReadError(message(e))).finally(()=>setLoading(false));
   }, [c.id]);
   useEffect(() => {
     if (anchor?.state !== "pending") return;
@@ -639,85 +675,60 @@ function Release({
       await api(endpoint("/release/" + c.id + "/deliver"), "POST", {});
       await read();
       await reload();
+      showPanel(false);
     }, "Bericht übermittelt. Der Kunde kann ihn ansehen und nach Zahlung als PDF herunterladen.");
+  const anchored=anchor?.state==="anchored";
+  const pending=anchor?.state==="pending";
+  const caption=delivered?t("PDF-Nachweis","PDF proof"):busy?t("Freigabe läuft …","Releasing…"):
+    pending?t("Netzbestätigung ausstehend","Awaiting confirmation"):anchored?t("Bericht übermitteln","Send report"):
+    t("Bericht freigeben","Release report");
+  const releaseReviews=report?.reviews ?? Object.fromEntries(Object.entries(c.reviews??{}).filter(([,r])=>
+    r.state==="freigegeben" && !r.needs_review && r.scope_version===c.scope_version));
   return (
-    <div className="columns">
-      <section className="card sheet stage">
-        <div className="sech">
-          <h2>{t("Prüfbericht", "Assessment report")}</h2>
-          {report && <span className="lbl mono">{report.id}</span>}
-        </div>
-        {report || step === "senior_pruefung" ? (
-          <div className="findings">
-            {Object.entries(report?.reviews ?? Object.fromEntries(Object.entries(c.reviews ?? {}).filter(([, r]) =>
-              r.state === "freigegeben" && !r.needs_review && r.scope_version === c.scope_version))).map(([id, f]) => (
-              <div className="finding" key={id}>
-                <div className="split">
-                  <span className="lbl mono">{id}</span>
-                  <span className="chip mute">{caseText(f.fulfillment)}</span>
-                </div>
-                <h3>
-                  {catalog((report?.criteria_snapshot ?? c.criteria)?.find((q) => q.id === id)?.title) ||
-                    id}
-                </h3>
-                <ReportFinding review={f} />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="muted">
-            {t("Mit der Freigabe entsteht der Bericht aus Ihren Bewertungen.", "Releasing the report compiles your reviews into the final document.")}
-          </p>
-        )}
-      </section>
-      <aside className="card sheet side">
-        <h2>{delivered && anchor?.hash ? t("Freigegeben", "Released") : t("Freigeben", "Release")}</h2>
-        {anchor && (
-          <div className="block">
-            <span className="lbl">
-              <FileText size={14} /> {t("Fingerprint der PDF", "PDF fingerprint")}
-            </span>
-            <p className="mono">{short(anchor.fingerprint)}</p>
-            {anchor.hash && (
-              <a
-                className="lbl mono"
-                href={explorer(anchor.hash)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {anchor.state === "anchored"
-                  ? t("Auf Cardano verankert", "Recorded on Cardano")
-                  : t("Verankerung läuft", "Recording on Cardano")}{" "}
-                · {short(anchor.hash)}
-              </a>
-            )}
-          </div>
-        )}
-        {!(delivered && anchor?.state === "anchored") && (
-          <>
-            <p className="muted">
-              {t("Die Freigabe erzeugt die PDF. Sie signieren den Fingerprint mit Ihrer Wallet. Nach der Bestätigung auf Cardano Preprod geht der Bericht an den Kunden.", "Releasing the report creates the PDF. Sign its fingerprint with your wallet. The customer receives the report once Cardano Preprod confirms it.")}
-            </p>
-            {anchor?.state !== "pending" && anchor?.state !== "anchored" && (
-              <WalletPick value={wallet} pick={pick} />
-            )}
-            <button
-              className="btn p big"
-              disabled={
-                busy ||
-                anchor?.state === "pending" ||
-                (anchor?.state !== "anchored" &&
-                  !wallets().length)
-              }
-              onClick={() => void release()}
-            >
-              <Check /> {anchor?.state === "pending" ? t("Netzbestätigung ausstehend", "Awaiting network confirmation") :
-                anchor?.state === "anchored" ? t("Bericht übermitteln", "Send report") : t("Bericht freigeben", "Release report")}
-            </button>
-          </>
-        )}
+    <section className="card sheet desk-report">
+      <DeskActions>
+        <button type="button" className={"btn "+(delivered||pending?"q":"p")} aria-haspopup="dialog"
+          onClick={()=>showPanel(true)} disabled={loading}>
+          {delivered?<FileText size={17}/>:pending?<Clock size={17}/>:anchored?<Send size={17}/>:<Check size={17}/>} {caption}
+        </button>
+      </DeskActions>
+      {panel && <DeskDialog title={caption} close={()=>showPanel(false)}>
+        <p><strong>{c.client}</strong> · {c.id}</p>
+        {readError && <p role="alert">{readError} <button type="button" className="desk-link" onClick={()=>void read().then(()=>setReadError("")).catch(e=>setReadError(message(e)))}>{t("Erneut laden","Retry")}</button></p>}
+        {anchor && <div className="desk-proof">
+          <span className="lbl">{t("Fingerprint der PDF","PDF fingerprint")}</span>
+          <p className="mono">{anchor.fingerprint}</p>
+          {anchor.hash&&<a href={explorer(anchor.hash)} target="_blank" rel="noreferrer">
+            {anchored?t("Auf Cardano verankert","Recorded on Cardano"):t("Verankerung läuft","Recording on Cardano")} · {short(anchor.hash)}
+          </a>}
+        </div>}
+        {delivered&&!anchor&&!readError&&<p>{t("Für diesen Bericht liegt kein Wallet-Beleg vor.","No wallet proof is available for this report.")}</p>}
+        {!delivered && !readError && <>
+          <p className="muted">{anchored?t("Der Fingerprint ist bestätigt. Senden Sie den Bericht jetzt an das Unternehmen.","The fingerprint is confirmed. Send the report to the company now."):
+            pending?t("Die Bestätigung auf Cardano Preprod steht noch aus. Eine zweite Signatur ist nicht nötig.","Awaiting confirmation on Cardano Preprod. No second signature is needed."):
+            t("Sie geben den Prüfbericht frei. Die PDF wird erstellt und Sie signieren ihren Fingerprint mit Ihrer Wallet. Nach Bestätigung auf Cardano Preprod wird der Bericht übermittelt.","Release the report to generate the PDF. Sign its fingerprint with your wallet. The report is sent once Cardano Preprod confirms it.")}</p>
+          {!pending&&!anchored&&<WalletPick value={wallet} pick={pick}/>}
+          {!pending && <button className="btn p" disabled={busy||(!anchored&&!wallets().length)}
+            onClick={()=>void release()}>{anchored?t("Jetzt übermitteln","Send now"):t("Freigeben und signieren","Release and sign")}</button>}
+        </>}
         {status}
-      </aside>
-    </div>
+      </DeskDialog>}
+      {!panel && status}
+      <div className="sech">
+        <h2>{t("Prüfbericht","Assessment report")}</h2>
+        {report && <span className="lbl mono">{report.id}</span>}
+      </div>
+      {c.third_party && <ReportSummary criteria={report?.criteria_snapshot ?? c.criteria ?? []} openCriteria={report?.open_criteria} reviews={releaseReviews}/>}
+      {report || step==="senior_pruefung" ?
+        <div className="findings">
+          {Object.entries(releaseReviews).map(([id,f])=>
+            <details className="finding" key={id} open={!c.third_party||undefined}>
+              <summary>{catalog((report?.criteria_snapshot??c.criteria)?.find(q=>q.id===id)?.title)||id}
+                {!c.third_party && <span className="chip mute">{caseText(f.fulfillment)}</span>}
+              </summary>
+              <ReportFinding review={f}/>
+            </details>)}
+        </div>:<p className="muted">{t("Mit der Freigabe entsteht der Bericht aus Ihren Bewertungen.","Releasing the report compiles your reviews into the final document.")}</p>}
+    </section>
   );
 }

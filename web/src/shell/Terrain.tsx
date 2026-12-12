@@ -29,6 +29,7 @@ export function Terrain({ theme }: { theme:string }) {
       c.globalAlpha=.17
       for(let x=14;x<w;x+=23)for(let y=18;y<h*.88;y+=23)point(x,y,.9)
       const sx=.695*w,sy=curve(.695,0)
+      canvas.parentElement?.style.setProperty('--xp-dot-y', (sy/h*100)+'%')
       c.globalAlpha=.45;c.setLineDash([3,5]);c.lineWidth=1.2;c.beginPath();c.moveTo(.19*w,h*.65)
       c.bezierCurveTo(.36*w,h*.37,.56*w,h*.86,sx,sy);c.quadraticCurveTo(.79*w,h*.1,w,h*.36);c.stroke()
       c.setLineDash([]);c.globalAlpha=.11;point(sx,sy,14);c.globalAlpha=.32;c.beginPath()
@@ -39,5 +40,7 @@ export function Terrain({ theme }: { theme:string }) {
     paint()
     return ()=>observer.disconnect()
   },[theme])
-  return <canvas aria-hidden className="xp-map" ref={ref}/>
+  return <div aria-hidden className="xp-map"><div className="xp-map-motion">
+    <canvas ref={ref}/><span className="xp-beacon"/>
+  </div></div>
 }

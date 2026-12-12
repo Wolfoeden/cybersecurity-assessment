@@ -59,7 +59,7 @@ try {
           role: "senior",
         },
       });
-    if (path === "/api/assessment/memberships")
+    if (path === "/api/assessment/staff-memberships")
       return route.fulfill({
         json: [{ tenant_id: "tenant_test", role: "senior_assessor" }],
       });

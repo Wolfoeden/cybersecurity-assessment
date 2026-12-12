@@ -52,3 +52,45 @@ CREATE TABLE IF NOT EXISTS portal_report (
  signer text, hash text, unsigned text, signed text, signed_at timestamptz, anchored timestamptz,
  created timestamptz NOT NULL DEFAULT now()
 );
+
+-- An invoice and its receipt are inserted once. The issued bytes, price and
+-- customer details must not change when the business configuration changes.
+CREATE SEQUENCE IF NOT EXISTS portal_invoice_number;
+CREATE TABLE IF NOT EXISTS portal_invoice (
+  number text PRIMARY KEY, tenant_id text NOT NULL,
+  case_id text NOT NULL UNIQUE REFERENCES portal_report(case_id),
+  report_id text NOT NULL, fingerprint text NOT NULL,
+  customer_id text NOT NULL, customer_name text NOT NULL,
+  issued_at timestamptz NOT NULL DEFAULT now(), due_date date NOT NULL,
+  gross_cents integer NOT NULL CHECK (gross_cents > 0),
+  test boolean NOT NULL, pdf bytea NOT NULL,
+  pdf_hash text NOT NULL, pdf_consent_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS portal_invoice_tenant ON portal_invoice(tenant_id, issued_at DESC);
+CREATE TABLE IF NOT EXISTS portal_invoice_receipt (
+  number text PRIMARY KEY REFERENCES portal_invoice(number),
+  amount_cents integer NOT NULL CHECK (amount_cents > 0),
+  bank_reference_hash text NOT NULL UNIQUE,
+  received date NOT NULL, recorded_at timestamptz NOT NULL DEFAULT now(),
+  recorded_by text NOT NULL
+);
+
+-- A successful HTTP transfer is not proof of storage on the recipient's device.
+CREATE TABLE IF NOT EXISTS portal_report_access (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tenant_id text NOT NULL, case_id text NOT NULL REFERENCES portal_report(case_id),
+  report_id text NOT NULL,
+  action text NOT NULL CHECK(action IN ('requested','sent')),
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS portal_report_access_case ON portal_report_access(tenant_id,case_id,report_id,id);
+CREATE OR REPLACE FUNCTION portal_reject_access_edit() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Report access events are append-only';
+END $$;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='portal_report_access'::regclass AND tgname='portal_report_access_immutable') THEN
+   CREATE TRIGGER portal_report_access_immutable BEFORE UPDATE OR DELETE ON portal_report_access
+     FOR EACH ROW EXECUTE FUNCTION portal_reject_access_edit();
+ END IF;
+END $$;

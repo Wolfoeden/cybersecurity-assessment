@@ -1,4 +1,7 @@
+import { offerFee, withoutFeeLine } from "../shared/offer-fee";
+import { FeeLabel, InvoicePayment } from "./Invoices";
 import { catalog } from "./catalog";
+import { ReportSummary } from "./ReportSummary";
 import { ReportFinding } from "./ReportFinding";
 import { AssessmentHeading, AssessmentList } from "./AssessmentList";
 import { caseText } from "./caseText";
@@ -20,6 +23,7 @@ import {
 } from "lucide-react";
 import { PdfProof } from "./PdfProof";
 import { Questionnaire } from "./Questionnaire";
+import { ThirdPartyIntake, type ThirdPartyRequest, type ThirdPartyTerms } from "./ThirdPartyIntake";
 import {
   download,
   explorer,
@@ -106,6 +110,8 @@ function stepOf(c: CaseRecord): Step {
 function phaseOf(c: CaseRecord, step: Step) {
   if (step === "input") return 0;
   if (step === "scope") return 1;
+  if (c.intake_input?.version === 4 && step === "waiting" && c.tasks?.length &&
+    c.tasks.every(task => ["eingereicht", "abgeschlossen"].includes(task.status))) return 3;
   switch (c.process?.step) {
     case "auftrag_eingegangen":
     case "beteiligte":
@@ -246,7 +252,7 @@ export function CustomerCase({
       <CustomerQuestionnaire
         key={c.id}
         result={result}
-        startAtQuestion={startedCase === c.id && acked}
+        startAtQuestion={acked && (startedCase === c.id || c.intake_input?.version === 4)}
         latest={() => latest.current}
         send={send}
         acked={acked}
@@ -390,7 +396,7 @@ export function CustomerCase({
                 send={send}
               />
             ) : (
-              <Ahead phase={phase} senior={senior} />
+              <Ahead phase={phase} senior={senior} direct={c.intake_input?.version === 4} />
             )}
             {status}
           </aside>
@@ -400,7 +406,13 @@ export function CustomerCase({
   );
 }
 
-function Ahead({ phase, senior }: { phase: number; senior: string }) {
+function Ahead({ phase, senior, direct }: { phase: number; senior: string; direct: boolean }) {
+  const details = direct ? [
+    t("Unternehmen und Leistung angeben", "Describe the company and service"),
+    t("Angaben bestätigen und Fragebogen starten", "Confirm details and start the questionnaire"),
+    caseText(AHEAD[2]), caseText(AHEAD[3]),
+    t("Prüfbericht lesen und PDF herunterladen", "Read the report and download the PDF"),
+  ] : AHEAD.map(text => caseText(text));
   return (
     <>
       <h2>{t("So geht es weiter", "What happens next")}</h2>
@@ -410,7 +422,7 @@ function Ahead({ phase, senior }: { phase: number; senior: string }) {
             <span className="n">{i < phase ? <Check /> : i + 1}</span>
             <span>
               <strong>{caseText(p)}</strong>
-              <small>{caseText(AHEAD[i])}</small>
+              <small>{details[i]}</small>
             </span>
           </li>
         ))}
@@ -590,19 +602,17 @@ function ScopeConfirm({
 }) {
   const [ok, setOk] = useState(false),
     [consent, setConsent] = useState(acked);
+  const note = fee?.enabled ? withoutFeeLine(c.scope_sent_message ?? "", offerFee(fee.quote,fee.ada)) : c.scope_sent_message;
   return (
     <>
       <div className="sech">
         <h2>{c.questionnaire_prepared ? t("Ihre Angaben bestätigen", "Confirm your details") : t("Angebot", "Offer")}</h2>
         <span className="lbl">{t("von", "from")} {senior || t("Ihrem Prüfer", "your assessor")}</span>
       </div>
-      {c.scope_sent_message && <p className="prose">{c.scope_sent_message}</p>}
+      {note && <p className="prose">{note}</p>}
       {fee?.enabled && (
         <>
-          <div className="amount">
-            <span className="num">{fee.ada.toLocaleString(t("de-DE", "en-GB"))}</span>
-            <span className="muted">tADA</span>
-          </div>
+          <div className="amount"><FeeLabel fee={fee} /></div>
           <p className="muted">
             {t("Zu überweisen beim Download des Prüfberichts. Bis dahin zahlen Sie nichts.", "Pay when you download the assessment report. No payment is due before then.")}
           </p>
@@ -653,9 +663,9 @@ export function useFee(endpoint: (path: string) => string, id: string) {
         .then((v) => active && setFee(v))
         .catch(() => {});
     void read();
-    // A sent transfer is checked on Preprod until it is in a block.
+    // Cardano confirmations and manual receipts can arrive in another session.
     const timer = setInterval(() => {
-      if (!fee || fee.state === "pending") void read();
+      if (!document.hidden && (!fee || fee.state === "pending" || fee.state === "invoice")) void read();
     }, 7000);
     return () => {
       active = false;
@@ -908,13 +918,16 @@ function Facts({ c }: { c: CaseRecord }) {
       <p className="muted">
         {t("Stimmen die Sachverhalte? Sie geben damit keine fachliche Bewertung frei.", "Are the facts correct? You are only confirming the facts, not approving the assessment.")}
       </p>
+      {c.third_party && c.draft?.findings && <ReportSummary criteria={c.criteria??[]} findings={c.draft.findings}/>}
       <div className="findings">
         {(c.draft?.findings ?? []).map((f) => (
           <div className="finding" key={f.criterion_id}>
             <span className="lbl mono">{f.criterion_id}</span>
             <h3>{catalog(f.title)}</h3>
-              {f.finding && <p className="prose">{f.finding}</p>}
-              {f.rationale && <p className="prose">{f.rationale}</p>}
+              {c.third_party&&f.question_results?.length?<ReportFinding review={f}/>:<>
+                {f.finding && <p className="prose">{f.finding}</p>}
+                {f.rationale && <p className="prose">{f.rationale}</p>}
+              </>}
           </div>
         ))}
       </div>
@@ -1045,14 +1058,15 @@ function ReportStep({
           <span className="lbl">{t("Prüfumfang", "Scope")}</span>
           <p className="prose">{report.scope}</p>
         </div>
+        {c.third_party && <ReportSummary criteria={report.criteria_snapshot ?? c.criteria ?? []} reviews={report.reviews??{}} openCriteria={report.open_criteria}/>}
         <div className="findings">
           {reviews.map(([id, f]) => (
             <div className="finding" key={id}>
               <div className="split">
                 <span className="lbl mono">{id}</span>
-                <span className={"chip " + rating(f.fulfillment)}>
+                {!c.third_party&&<span className={"chip " + rating(f.fulfillment)}>
                   {caseText(f.fulfillment)}
-                </span>
+                </span>}
               </div>
               <h3>{catalog(title(id))}</h3>
               <ReportFinding review={f} />
@@ -1067,6 +1081,7 @@ function ReportStep({
         {report.warning && <p className="lbl">{catalog(report.warning)}</p>}
       </section>
       <aside className="card sheet side">
+        {c.third_party?<h2>{t("Prüfbericht als PDF","Report PDF")}</h2>:<>
         <h2>{t("Kurz zusammengefasst", "Summary")}</h2>
         <div className="counts">
           {(["erfüllt", "teilweise erfüllt", "nicht erfüllt"] as const).map(
@@ -1082,9 +1097,10 @@ function ReportStep({
               </div>
             ),
           )}
-        </div>
+        </div></>}
         <PdfDownload
           id={c.id}
+          company={c.client || ""}
           busy={busy}
           act={act}
           endpoint={endpoint}
@@ -1132,6 +1148,7 @@ function ReportStep({
 }
 // The PDF: the customer pays the fee with a plain transfer, then downloads it.
 function PdfDownload({
+  company,
   id,
   busy,
   act,
@@ -1140,6 +1157,7 @@ function PdfDownload({
   setFee,
 }: {
   id: string;
+  company: string;
   busy: boolean;
   act: Act;
   endpoint: (path: string) => string;
@@ -1199,7 +1217,8 @@ function PdfDownload({
       )}
       {anchor.state !== "anchored" ? (
         <p role="status">{t("Die Bestätigung des PDF-Fingerprints auf Cardano Preprod steht aus.", "The PDF fingerprint is awaiting confirmation on Cardano Preprod.")}</p>
-      ) : due && fee.state === "pending" ? (
+      ) : <InvoicePayment fee={fee} endpoint={endpoint} id={id} company={company} busy={busy} act={act} setFee={setFee}>
+        {due && fee.state === "pending" ? (
         <div className="check static">
           <span className="spin" aria-hidden="true" />
           <span>
@@ -1253,7 +1272,7 @@ function PdfDownload({
         >
           <Download /> {t("PDF herunterladen", "Download PDF")}
         </button>
-      )}
+      )}</InvoicePayment>}
       {fee.hash && (
         <a
           className="lbl mono"
@@ -1333,6 +1352,10 @@ function CustomerQuestionnaire({
         questions: items.map(({ question, criterion }) => ({
           id: question.id,
           title: question.question,
+          options: question.options,
+          type: question.type,
+          code: question.code,
+          condition: question.condition,
           topic: criterion.title,
           source: question.norm_element || "",
           example: question.proof || "",
@@ -1442,63 +1465,30 @@ export function CustomerCases({
   busy,
   open,
   request,
+  terms,
+  error,
 }: {
   rows: Summary[];
   busy: boolean;
   open: (id: string) => void;
-  request: (data: { company: string; goal: string; note: string }) => void;
+  request: (data: ThirdPartyRequest) => void;
+  terms: ThirdPartyTerms | null;
+  error?: string;
 }) {
   const [expanded, setExpanded] = useState(!rows.length);
   return (
     <>
       <AssessmentHeading company>
-        <button type="button" className="xp-primary" aria-expanded={expanded}
+        {!!rows.length && <button type="button" className={expanded ? "btn" : "xp-primary"} aria-expanded={expanded}
           aria-controls="assessment-request" disabled={busy} onClick={() => setExpanded(!expanded)}>
-          {expanded ? <><X size={17} />{t("Formular schließen", "Close form")}</>
-            : <><Plus size={17} />{t("Assessment anfragen", "Request assessment")}</>}
-        </button>
+          {expanded ? <><X size={17} />{t("Zurück zur Liste", "Back to list")}</>
+            : <><Plus size={17} />{t("Assessment starten", "Start assessment")}</>}
+        </button>}
       </AssessmentHeading>
       <div id="assessment-request" hidden={!expanded}>
-        <section className="card sheet xp-assessment-request">
-          <h2>{t("Assessment anfragen", "Request an assessment")}</h2>
-          <form
-            className="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              request({
-                company: String(f.get("company") || ""),
-                goal: String(f.get("goal") || ""),
-                note: String(f.get("note") || ""),
-              });
-            }}
-          >
-            <label>
-              {t("Unternehmen", "Company")}
-              <input name="company" maxLength={160} required />
-            </label>
-            <label>
-              {t("Prüfleistung", "Assessment type")}
-              <select name="goal">
-                <option value="27001 Audit">{t("27001 Audit", "ISO 27001 audit")}</option>
-                <option value="Third-Party-Assessment">{t("Third-Party-Assessment", "Third-party assessment")}</option>
-                <option value="Lieferantenbewertung">{t("Lieferantenbewertung", "Supplier assessment")}</option>
-                <option value="NIS2-Reifegrad">{catalog("NIS2-Reifegrad")}</option>
-              </select>
-            </label>
-            <label>
-              {t("Anmerkungen", "Notes")}
-              <textarea name="note" rows={4} maxLength={600} />
-            </label>
-            <div className="actions">
-              <button className="btn p" disabled={busy}>
-                {t("Anfragen", "Submit request")} <ArrowRight />
-              </button>
-            </div>
-          </form>
-        </section>
+        <ThirdPartyIntake request={request} terms={terms} busy={busy} error={error} pilotNote={pilotNote()} />
       </div>
-      {(rows.length > 0 || !expanded) && <AssessmentList company rows={rows} open={open} />}
+      {!expanded && <AssessmentList company rows={rows} open={open} />}
     </>
   );
 }

@@ -22,7 +22,13 @@ export type Task = {
   note?: string;
   sub_answers?: Record<string, Answer>;
 };
-export type Question = {
+export type StructuredQuestion = {
+  code?: string;
+  type?: string;
+  options?: {key:string;label:string}[];
+  condition?: {question_id:string;any_of:string[]};
+};
+export type Question = StructuredQuestion & {
   id: string;
   question: string;
   norm_element?: string;
@@ -59,10 +65,10 @@ export type Report = {
   assessor: string;
   senior_approved_at: string;
   warning?: string;
-  criteria_snapshot?: { id: string; title: string }[];
+  criteria_snapshot?: Criterion[];
   reviews?: Record<
     string,
-    { fulfillment: string; finding: string; rationale: string }
+    { fulfillment: string; finding: string; rationale: string; question_results?: import("../shared/report-summary").ReportQuestion[] }
   >;
   open_criteria?: string[];
 };
@@ -72,7 +78,26 @@ export type Participant = {
   email?: string;
   phone?: string;
 };
+export type ThirdParty = {
+  legal_form:"SOLE_PROPRIETOR"|"OTHER";
+  intake:Record<string, string | string[] | Record<string,number>>;
+  triage: {
+    criticality_tier:string;
+    min_evidence_level:number;
+    modules:string[];
+      selection?: {
+        count:number;
+        excluded:Record<string,string[]>;
+        conditional:{id:string;code:string}[];
+      };
+    certificate_claims?:string[];
+    open_points?:string[];
+    escalations?:string[];
+  };
+};
 export type CaseRecord = {
+  intake_input?: {version?:number};
+  third_party?: ThirdParty;
   id: string;
   name?: string;
   client?: string;
@@ -126,6 +151,7 @@ export type CaseRecord = {
   draft?: {
     findings?: {
       criterion_id: string;
+      question_results?: import("../shared/report-summary").ReportQuestion[];
       title: string;
       finding: string;
       rationale: string;
@@ -135,7 +161,7 @@ export type CaseRecord = {
   work_items?: WorkItem[];
   measures_access?: { enabled: boolean; reason?: string };
   reports?: Report[];
-  assessment_profile?: unknown;
+  assessment_profile?: {version?:number;methodology?:string;id?:string}|null;
   team_assignment?: { senior?: string | null; junior?: string | null };
   criteria?: Criterion[];
   process?: {
@@ -151,10 +177,14 @@ export type CaseRecord = {
   };
 };
 export type CriterionReview = {
+  question_results?: import("../shared/report-summary").ReportQuestion[];
   finding: string; fulfillment: string; rationale: string; state: string;
   needs_review?: boolean; scope_version: number;
 };
 export type QuestionReview = {
+  impact?:number; likelihood?:number; risk?:string; risk_score?:number; finding_criticality?:string;
+  finding_target_date?:string; finding_verification?:string;
+  applicability?:string;
   assessor?: string; at?: string;
   question_source?: { run_id: string; indices: number[]; items: { source_id: string; label: string; quote: string }[] } | null;
   confirmed_citations?: { run_id: string; items: { key: string; ref: string }[] } | null;
@@ -168,12 +198,24 @@ export type CaseResult = {
   case: CaseRecord;
   viewer: { id: string; case_role: string };
 };
-// Honorar: einfache Überweisung beim Download des Berichts.
+export type Invoice = {
+  number: string;
+  dueDate: string;
+  totalCents: number;
+  paid: boolean;
+  test: boolean;
+};
 export type Fee = {
   enabled: boolean;
   ada: number;
   address: string;
-  state: "open" | "pending" | "paid";
+  state: "open" | "pending" | "paid" | "invoice";
+  cardano?: boolean;
+  invoice?: Invoice | null;
+  quote?: {
+    quoteId: string; totalCents: number; taxCents: number; netCents: number; vatBps: number;
+    days: number; test: boolean; taxNote: string;
+  } | null;
   hash: string | null;
 };
 // Bericht als PDF mit Fingerprint, den der Prüfer bei der Freigabe verankert.

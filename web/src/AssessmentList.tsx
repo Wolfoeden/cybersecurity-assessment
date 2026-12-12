@@ -28,7 +28,7 @@ export function AssessmentList({ rows, open, company }: {
     <section className="card sheet xp-assessment-list">
       {!rows.length ? (
         <p className="muted">{company
-          ? t("Noch kein Assessment angefragt.", "You have not requested an assessment yet.")
+          ? t("Noch kein Assessment gestartet.", "You have not started an assessment yet.")
           : t("Ihnen sind noch keine Prüffälle zugeordnet.", "No cases are assigned to you yet.")}</p>
       ) : (
         <ul className="caselist">
@@ -39,7 +39,7 @@ export function AssessmentList({ rows, open, company }: {
                 <button className="caserow" type="button" onClick={() => open(c.id)}>
                   <span>
                     <span className="lbl mono">
-                      {c.id}{!company && c.role_label && " · " + (c.role_label === "Senior Consultant" ? "Senior Assessor" : catalog(c.role_label))}
+                      {c.id}{!company && c.role_label && " · " + (c.role_label === "Senior Consultant" ? "Senior Assessor" : catalog(caseText(c.role_label)))}
                     </span>
                     <strong>{c.client || c.product || catalog(caseText(c.service_label)) || "Assessment"}</strong>
                     <small>{catalog(action || c.step_label)}</small>

@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Building2, Check, ChevronDown, Compass, LogOut, Mail, Monitor, Moon, Settings2, Sun, UserRound } from 'lucide-react'
+import { ArrowUpRight, Building2, ChevronDown, Compass, LogOut, Mail, Monitor, Moon, Settings2, Sun, UserRound } from 'lucide-react'
 import { projectLink } from './project-link'
 import './workspace.css'
 
@@ -16,6 +16,7 @@ type Props = {
   name?: string
   email?: string
   tab?: string | null
+  canAssess?: boolean
   hasMessages?: boolean
   onLogout?: () => void
   accountOnly?: boolean
@@ -64,9 +65,22 @@ export function usePreferences(ssr = false) {
   return { ...values, update, t: (de:string, en:string) => values.lang === 'en' ? en : de }
 }
 
-export function Preferences({prefs}: Pick<Props, 'prefs'>) {
+export function Preferences({prefs, role, tab}: Pick<Props, 'prefs'|'tab'> & {role?:Role}) {
   const { t, lang, theme, update } = prefs
   return <div className="xp-prefs">
+    {role && <fieldset className="xp-mode"><legend>{t('Arbeitsbereich','Workspace')}</legend>
+      <div className="xp-choices">
+        {(['p','c'] as const).map(r=>{
+          const firm = r === 'c'
+          const label = firm ? t('Unternehmen','Company') : t('Pionier','Pioneer')
+          const content = <>{firm ? <Building2 size={15}/> : <Compass size={15}/>}{label}</>
+          return role === r
+            ? <span key={r} aria-current="true">{content}</span>
+            : <a key={r} href={projectLink('/projekte?bereich='+(firm ? 'unternehmen' : 'pioniere'),tab ?? null)}>{content}</a>
+        })}
+      </div>
+      <p>{role==='p' ? t('Sie suchen Projekte und bewerben sich.','You find projects and apply.') : t('Sie schreiben Projekte aus und beauftragen Assessments.','You post projects and request assessments.')}</p>
+    </fieldset>}
     <fieldset><legend>{t('Sprache','Language')}</legend><div className="xp-choices">
       {(['de','en'] as const).map(l => <button key={l} type="button" lang={l} onClick={() => update({lang:l})} aria-pressed={lang === l}>{l === 'de' ? 'Deutsch' : 'English'}</button>)}
     </div></fieldset>
@@ -77,9 +91,9 @@ export function Preferences({prefs}: Pick<Props, 'prefs'>) {
   </div>
 }
 
-export function WorkspaceHeader({ logo, role, surface, name, email, tab, hasMessages, onLogout, prefs, accountOnly, children }: Props) {
+export function WorkspaceHeader({ logo, role, surface, name, email, tab, canAssess=false, hasMessages, onLogout, prefs, accountOnly, children }: Props) {
   const {t, lang} = prefs
-  const [open, show] = useState<'role'|'account'|null>(null)
+  const [open, show] = useState<'account'|null>(null)
   const ref = useRef<HTMLElement>(null)
   const loggedIn = Boolean(name || email)
   const full = loggedIn && !accountOnly
@@ -134,21 +148,15 @@ export function WorkspaceHeader({ logo, role, surface, name, email, tab, hasMess
     <a className="xp-logo" href={full?url('projects'):'https://x-portal.eu/'} aria-label={t('XPORTAL Startseite','XPORTAL home')}>{logo}</a>
     {full && <>
       <span className="xp-divider"/>
-      <button type="button" className="xp-role" aria-expanded={open==='role'} onClick={()=>show(open==='role'?null:'role')}>
-        {company?<Building2 size={16} />:<Compass size={16} />}{company?business:pioneer}<ChevronDown size={14}/>
-      </button>
-      {open==='role' && <div className="xp-pop xp-left">
-        <p>{t('Arbeitsbereich wechseln','Switch workspace')}</p>
-        {(['p','c'] as const).map(r=><a key={r} href={url(surface,r)} aria-current={r===role?'true':undefined}
-          onClick={e=>{ if(r===role) {e.preventDefault();show(null)} }}>
-          {r==='p'?<Compass size={18}/>:<Building2 size={18}/>}
-          <span>{r==='p'?pioneer:business}<small>{r==='p'?t('Projekte finden und sich bewerben','Find projects and apply'):t('Projekte ausschreiben und prüfen lassen','Post projects and request assessments')}</small></span>
-          {r===role && <Check size={16}/>}
-        </a>)}
-      </div>}
+      <span className="xp-role">{company?<Building2 size={16} />:<Compass size={16} />}{company?business:pioneer}</span>
       <nav className="xp-links" aria-label={t('Hauptmenü','Main navigation')}>
-        {([['projects',t('Projekte','Projects')],['assessments','Assessments'],['profile',profileTitle]] as const).map(([k,label])=>
-          <a key={k} href={url(k)} aria-current={surface===k?'page':undefined}>{label}</a>)}
+        <a href={url('projects')} aria-current={surface==='projects'?'page':undefined}>
+          {company ? t('Ausschreibungen','Listings') : t('Projekte','Projects')}</a>
+        {(company || canAssess) && <a href={url('assessments')} aria-current={surface==='assessments'?'page':undefined}>
+          {company ? t('Assessments','Assessments') : t('Prüfwerkzeug','Assessor tools')}</a>}
+        <a href={url('profile')} aria-label={profileTitle} aria-current={surface==='profile'?'page':undefined}>
+          <span className="xp-profile-label">{profileTitle}</span><span className="xp-profile-short">{t('Profil','Profile')}</span>
+        </a>
       </nav>
       <a className={'xp-mail'+(company&&unread?' xp-dot':'')} href={url('messages')} aria-label={inboxLabel} title={inboxLabel}><Mail size={19}/></a>
       <span className="xp-divider"/>
@@ -160,7 +168,7 @@ export function WorkspaceHeader({ logo, role, surface, name, email, tab, hasMess
       {loggedIn && <div className="xp-identity"><span className="xp-initials">{initials}</span><span>{name||email}{email && name && email!==name && <small>{email}</small>}</span></div>}
       {full && <><a href={url('profile')}>{company?<Building2 size={17}/>:<UserRound size={17}/>}{profileTitle}</a>
         <a href={url('settings')}><Settings2 size={17}/>{settings}</a></>}
-      <Preferences prefs={prefs}/>
+      <Preferences prefs={prefs} role={full ? role : undefined} tab={tab}/>
       {loggedIn && <>
         <a href="/?wechsel=1" target="_blank" rel="noopener noreferrer"><ArrowUpRight size={17}/>{t('Anderes Konto in neuem Tab öffnen','Open another account in a new tab')}</a>
         <button type="button" onClick={()=>{ show(null);onLogout?.() }}><LogOut size={17}/>{t('Abmelden','Sign out')}</button>

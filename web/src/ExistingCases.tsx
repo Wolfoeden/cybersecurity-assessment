@@ -1,3 +1,4 @@
+import { InvoiceInbox } from "./Invoices";
 import { catalog } from "./catalog";
 import { AssessmentHeading, AssessmentList } from "./AssessmentList";
 import { caseText } from "./caseText";
@@ -5,8 +6,9 @@ import { t } from "./locale";
 import { createPortal } from "react-dom";
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, UserRound } from "lucide-react";
-import { api, message } from "./api";
-import type { CaseResult, Membership, Summary } from "./caseTypes";
+import { api, message, tabId } from "./api";
+import { projectLink } from "./shell/project-link";
+import type { CaseResult, Membership, Summary, Fee } from "./caseTypes";
 import { AssessorCase } from "./AssessorCase";
 import {
   CustomerCase,
@@ -17,7 +19,7 @@ import {
 const labels = {
   admin: "Administration",
   senior_assessor: "Senior Assessor",
-  consultant: "Consultant",
+  consultant: "Junior-Prüfer",
   customer: "Kunde",
 };
 const selectedCase = () => {
@@ -39,18 +41,23 @@ type ExistingCasesProps = {
   account: string;
   workspace?: Workspace;
   onWorkspace?: (area: Workspace) => void;
+  onAccess?: (canAssess: boolean) => void;
 };
 
 export function ExistingCases(props: ExistingCasesProps) {
   return <CaseWorkspace key={JSON.stringify([props.account, props.workspace])} {...props} />;
 }
 
-function CaseWorkspace({ account, workspace: area, onWorkspace }: ExistingCasesProps) {
+function CaseWorkspace({ account, workspace: area, onWorkspace, onAccess }: ExistingCasesProps) {
   // A preference is not a permission. Restore it only after verifying membership.
   const key = "portal.view." + account;
   const [enrolled, setMemberships] = useState<Membership[]>([]);
   const [expired, setExpired] = useState(false);
-  const memberships = enrolled.filter(m => !area || (m.role === "customer") === (area === "c"));
+  const [terms, setTerms] = useState<{fee:Fee;quoteId:string}|null>(null);
+  const [termsError, setTermsError] = useState("");
+  const [termsRevision,refreshTerms]=useState(0);
+  const memberships = enrolled.filter(m => !area || (area === "c" ? m.role === "customer" :
+    ["admin","senior_assessor","consultant"].includes(m.role)));
   const [tenant, setTenant] = useState(""),
     [role, setRole] = useState("");
   const [selected, select] = useState(selectedCase),
@@ -70,8 +77,8 @@ function CaseWorkspace({ account, workspace: area, onWorkspace }: ExistingCasesP
     : !admin && ownRoles.some((m) => m.role === "senior_assessor");
   const params = new URLSearchParams();
   if (tenant) params.set("tenant_id", tenant);
-  // Only an administrator may explicitly select one of their own roles.
-  if (area === "c" && ownRoles.length && enrolled.some(m => m.tenant_id === tenant && m.role === "admin"))
+  // The company workspace always narrows access to the customer's own cases.
+  if (area === "c" && ownRoles.some(m => m.role === "customer"))
     params.set("role", "customer");
   else if (role && admin) params.set("role", role);
   const endpoint = (p: string) =>
@@ -79,10 +86,11 @@ function CaseWorkspace({ account, workspace: area, onWorkspace }: ExistingCasesP
 
   useEffect(() => {
     let active = true;
-    api<Membership[]>("/api/assessment/memberships")
+    api<Membership[]>(area === "p" ? "/api/assessment/staff-memberships" : "/api/assessment/memberships")
       .then((all) => {
         if (!active) return;
         setMemberships(all);
+        onAccess?.(all.some(m => ["admin","senior_assessor","consultant"].includes(m.role)));
         const data = all.filter(m => !area || (m.role === "customer") === (area === "c"));
         const tenants = [...new Set(data.map((m) => m.tenant_id))];
         const previous = sessionStorage.getItem(key) || "";
@@ -168,6 +176,17 @@ function CaseWorkspace({ account, workspace: area, onWorkspace }: ExistingCasesP
   const customer =
     ownRoles.some((m) => m.role === "customer") &&
     (!admin || role === "customer");
+  const termsPath = customer && tenant && !selected && !!rows && (listed || rows.length!==1)
+    ? endpoint("/third-party/terms") : "";
+  useEffect(() => {
+    let active=true;
+    setTerms(null);
+    setTermsError("");
+    if(termsPath) void api<{fee:Fee;quoteId:string}>(termsPath).then(value=>{
+      if(active)setTerms(value);
+    }).catch(e=>{if(active)setTermsError(message(e))});
+    return ()=>{active=false};
+  }, [termsPath, termsRevision]);
   const activeCase = result?.case;
   const customerCase = result?.viewer.case_role === "customer";
   const canOpenWorkspace =
@@ -201,12 +220,16 @@ function CaseWorkspace({ account, workspace: area, onWorkspace }: ExistingCasesP
       <a className="btn p" href={"/?" + target}>{t("Erneut anmelden", "Sign in again")}</a>
     </section>;
   }
-  if (area && !memberships.length)
+  if (area === "p" && !memberships.length)
+    return <section className="card sheet" role="status">
+      <h1>{t("Pionierbereich", "Pioneer workspace")}</h1>
+      <p>{error || t("Dieser Bereich ist für Ihr Konto nicht verfügbar.", "This area is not available for your account.")}</p>
+      <a className="btn p" href={projectLink("/projekte?bereich=pioniere",tabId())}>{t("Projekte finden","Find projects")} <ArrowRight size={16}/></a>
+    </section>;
+  if (area === "c" && !memberships.length)
     return <section className="card sheet" role="status">
       <AssessmentHeading company={area === "c"} />
-      <p>{error || (area === "c"
-        ? t("Für dieses Konto ist kein Unternehmenszugang freigeschaltet.", "This account does not have access to company assessments.")
-        : t("Für den Prüfarbeitsplatz benötigen Sie eine freigeschaltete Prüferrolle.", "You need an active assessor role to access the assessment workspace."))}</p>
+      <p>{error || t("Für dieses Konto ist kein Unternehmenszugang freigeschaltet.", "This account does not have access to company assessments.")}</p>
     </section>;
   if (area && selected && result && customerCase !== (area === "c"))
     return <section className="card sheet"><ReturnToList customer={area === "c"} onClick={showList} />
@@ -259,26 +282,24 @@ function CaseWorkspace({ account, workspace: area, onWorkspace }: ExistingCasesP
   if (customer && !selected)
     return (
       <>
-        {error && <p role="alert">{error}</p>}
         <CustomerCases
+          error={error || termsError}
+          terms={terms}
           rows={rows ?? []}
           busy={busy}
           open={go}
           request={(f) =>
             void act(async () => {
-              const data = await api<{ id: string }>(
-                endpoint("/cases"),
-                "POST",
-                {
-                  client: f.company,
-                  intake: {
-                    version: 3,
-                    goals: [f.goal],
-                    objective_note: f.note,
-                  },
-                },
-              );
-              go(data.id);
+              try {
+                const data=await api<{id:string}>(endpoint("/cases"),"POST",f);
+                go(data.id);
+              } catch(e) {
+                if((e as {status?:number}).status===409){
+                  refreshTerms(n=>n+1);
+                  throw new Error(t("Der Auftrag konnte nicht gestartet werden. Bitte prüfen Sie das aktualisierte Angebot.","Could not start this assessment. Please check the updated terms."));
+                }
+                throw e;
+              }
             })
           }
         />
@@ -287,6 +308,7 @@ function CaseWorkspace({ account, workspace: area, onWorkspace }: ExistingCasesP
   return (
     <>
       {!selected && <AssessmentHeading company={area === "c"} />}
+      {admin && !role && !!tenant && !selected && <InvoiceInbox key={tenant} endpoint={endpoint} />}
       {selected && canOpenWorkspace && (
         <div className="progressline">
           <span>{t("Auftrag ·", "Assessment ·")} {selected}</span>

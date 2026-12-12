@@ -6,8 +6,10 @@ import type { DB } from "./db.ts";
 import { sessionHash } from "./session.ts";
 import { assessorRoutes, type CaseApi } from "./assessor.ts";
 import { feeRoutes } from "./fee.ts";
+import { thirdPartyRoutes } from "./third-party.ts";
 import { problem } from "./wallet.ts";
 import { projectRoutes } from "./projects.ts";
+import { combineAudit } from "./audit.ts";
 
 const backend = () => process.env.PORTAL_CASE_BACKEND;
 export function xportalCookieName() {
@@ -118,6 +120,7 @@ export function existingCaseRoutes(
     cookies: readonly (readonly [string, string])[],
     method = req.method,
     payload?: Record<string, unknown>,
+    orderHeaders?: Record<string,string>,
   ) {
     const upstream = new URL("/api/nis2/agent", backend());
     upstream.searchParams.set("agent", "1");
@@ -129,6 +132,7 @@ export function existingCaseRoutes(
     return fetch(upstream, {
       method,
       headers: {
+        ...orderHeaders,
         "X-Forwarded-Host": origin.hostname,
         "X-Forwarded-Proto": origin.protocol.slice(0, -1),
         Origin: origin.origin,
@@ -168,7 +172,7 @@ export function existingCaseRoutes(
       return reply
         .code(401)
         .send({ error: "Bitte erneut mit Ihrem XPORTAL-Konto anmelden." });
-    const response = await send("/memberships", req, cookies, "GET");
+    const response = await send("/staff-memberships", req, cookies, "GET");
     const memberships: { role: string; tenant_id: string }[] = response?.ok
       ? await response.json()
       : [];
@@ -218,7 +222,7 @@ export function existingCaseRoutes(
   });
 
   // Assessor steps and the customer's fee call the case API with the user's own session.
-  const cases: CaseApi = async (req, route, body) => {
+  const cases: CaseApi = async (req, route, body, orderHeaders) => {
     const cookies = await sessionCookies(req);
     if (!cookies)
       throw problem("Bitte erneut mit Ihrem XPORTAL-Konto anmelden.", 401);
@@ -228,6 +232,7 @@ export function existingCaseRoutes(
       cookies,
       body ? "POST" : "GET",
       body,
+      orderHeaders,
     );
     if (!response)
       throw problem("Die Fallbearbeitung ist gerade nicht erreichbar.", 503);
@@ -241,6 +246,7 @@ export function existingCaseRoutes(
   };
   assessorRoutes(app, db, cases);
   feeRoutes(app, db, cases);
+  thirdPartyRoutes(app, cases, sessionCookies);
 
   app.route({
     method: ["GET", "POST"],
@@ -251,6 +257,7 @@ export function existingCaseRoutes(
       const route = "/" + params["*"];
       const list = [
         "/memberships",
+        "/staff-memberships",
         "/cases",
         "/intake-queue",
         "/tenant/team-options",
@@ -258,7 +265,7 @@ export function existingCaseRoutes(
       const accepted =
         req.method === "GET"
           ? list.includes(route) || casePath.test(route)
-          : route === "/cases" || writePath.test(route);
+          : writePath.test(route);
       if (!accepted)
         return reply.code(404).send({ error: "Unbekannte Aktion." });
       if (Buffer.isBuffer(req.body) && !route.endsWith("/evidence"))
@@ -285,6 +292,10 @@ export function existingCaseRoutes(
         return reply.code(response.ok ? 502 : response.status).send({
           error: body?.detail || "Die Anfrage konnte nicht verarbeitet werden.",
         });
+      if (route.endsWith("/audit")) {
+        reply.header("Cache-Control", "private, no-store");
+        return combineAudit(db,route.split("/")[2],req.query as {tenant_id?:unknown;role?:unknown},body);
+      }
       return body;
     },
   });
